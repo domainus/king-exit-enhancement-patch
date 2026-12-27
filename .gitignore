@@ -1,0 +1,11 @@
+*
+!.gitignore
+!README.md
+!Makefile
+!apply_patch.py
+!rgss3a.py
+!rvdata2.py
+!options.rb
+!ke_scaler.c
+!ke_scaler.dll
+!test_patch.py
