@@ -56,6 +56,13 @@ class TestKingExitPatch(unittest.TestCase):
             dst_archive = work / "Game.rgss3a"
             shutil.copy2(src_archive, dst_archive)
 
+            # If the live install is already patched, restore our temp copy to
+            # the original unpatched archive first so we test the full cycle.
+            live_backup = LIVE_GAME_DIR / apply_patch.BACKUP_DIR_NAME
+            if live_backup.is_dir():
+                shutil.copytree(live_backup, work / apply_patch.BACKUP_DIR_NAME)
+                apply_patch.restore_patch(work)
+
             # Create a dummy save file to verify saves are never modified
             save_file = work / "Save01.rvdata2"
             save_bytes = b"dummy-save-data-untouched"

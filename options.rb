@@ -1,3 +1,4 @@
+# encoding: utf-8
 #==============================================================================
 # ■ KEOptions — Graphics, Audio, Controls, and Gameplay Options
 #------------------------------------------------------------------------------
@@ -41,6 +42,8 @@ module KEOptions
     ["Bold + Shadow", true,  true,  true],
     ["Clean",         false, false, false]
   ]
+  SPEAKER_STYLES  = ["Name Box", "Header + Rule", "Default"]
+  DIALOGUE_QUOTES = ["English (\"...\")", "Japanese (\u300c...\u300d)", "Off"]
   TEXT_SPEEDS   = ["Normal", "Fast", "Instant"]
   SKIP_MODES    = ["Hold", "Toggle"]
   BATTLE_SPEEDS = [
@@ -158,6 +161,8 @@ module KEOptions
     :window_opacity    => 75,    # 50..100 step 5 (75% = 192)
     :window_theme      => 0,     # index in WINDOW_THEMES
     :font_style        => 0,     # index in FONT_STYLES
+    :speaker_style     => 0,     # 0=Name Box, 1=Header + Rule, 2=Default
+    :dialogue_quotes   => 0,     # 0=English ("..."), 1=Japanese (「...」), 2=Off
     :screen_shake      => true,
     :screen_flash      => true,
     :show_fps          => false,
@@ -514,6 +519,8 @@ module KEOptions
       when :window_opacity then clamp((val / 5) * 5, 50, 100)
       when :window_theme   then clamp(val, 0, WINDOW_THEMES.size - 1)
       when :font_style     then clamp(val, 0, FONT_STYLES.size - 1)
+      when :speaker_style   then clamp(val, 0, SPEAKER_STYLES.size - 1)
+      when :dialogue_quotes then clamp(val, 0, DIALOGUE_QUOTES.size - 1)
       when :master_volume, :bgm_volume, :bgs_volume, :me_volume, :se_volume
         clamp((val / 5) * 5, 0, 100)
       when :text_speed     then clamp(val, 0, TEXT_SPEEDS.size - 1)
@@ -530,7 +537,8 @@ module KEOptions
       lines << "[Graphics]"
       [:display_mode, :resolution, :aspect_mode, :scale_filter,
        :resizable_window, :always_on_top, :brightness, :window_opacity,
-       :window_theme, :font_style, :screen_shake, :screen_flash, :show_fps].each do |k|
+       :window_theme, :font_style, :speaker_style, :dialogue_quotes,
+       :screen_shake, :screen_flash, :show_fps].each do |k|
         lines << "#{k}=#{@data[k]}"
       end
       lines << ""
@@ -1886,6 +1894,216 @@ if defined?(Langscore) && Langscore.respond_to?(:updateFont)
         KEOptions.apply_font_style if defined?(KEOptions) && KEOptions.data
         res
       end
+
+      if method_defined?(:changeLanguage)
+        alias ke_orig_changeLanguage changeLanguage
+        def changeLanguage(lang, force_update = false)
+          res = ke_orig_changeLanguage(lang, force_update)
+          KEOptions::EnglishFixes.apply if defined?(KEOptions::EnglishFixes)
+          res
+        end
+      end
+
+      if method_defined?(:translate)
+        alias ke_orig_translate translate
+        def translate(text, langscore_hash, lang = $langscore_current_language)
+          res = ke_orig_translate(text, langscore_hash, lang)
+          if lang == "en" && res.is_a?(String) && defined?(KEOptions::EnglishFixes)
+            KEOptions::EnglishFixes.patch_translated_text(res)
+          else
+            res
+          end
+        end
+      end
+    end
+  end
+end
+
+#==============================================================================
+# ■ EnglishFixes — Remaining untranslated UI, battle, map, credits & seisaku art
+#==============================================================================
+module KEOptions
+  module EnglishFixes
+    CREDIT_MAP = [
+      ["\u300cCelluloid -Splash.Ver-\u300d", "\"Celluloid -Splash.Ver-\""],
+      ["\u4f5c\u3000\u66f2\u30fb\u7de8\u3000\u66f2\uff1a\u3000\u7149\u7344\u5c0f\u50e7\u3000", "Composition & Arrangement: Rengoku Kozo"],
+      ["\u4f5c\u3000\u66f2\u30fb\u7de8\u3000\u66f2\uff1a\u3000\u7149\u7344\u5c0f\u50e7", "Composition & Arrangement: Rengoku Kozo"],
+      ["\u30ae\u30bf\u30fc\uff06\u30d9\u30fc\u30b9\uff1a\u3000\u30ce\u30fc\u30b6\u30f3\u30fb\u30ad\u30e9\u30fc", "Guitar & Bass: Northern Killer"],
+      ["\u6b4c\u3000\u30fb\u3000\u6b4c\u3000\u8a5e\uff1a\u3000\u307f\u308b\u304f", "Vocals & Lyrics: Miruku"],
+      ["\u7149\u7344\u5ead\u5712", "Rengoku Teien"],
+      ["\u9b54\u738b\u9b42", "MaouDamashii"],
+      ["\u5c0f\u68ee\u5e73\u306e\u4f7f\u3044\u65b9", "Taira Komori"],
+      ["\u8352\u82b3\u6a39", "Yoshiki Ara"],
+      ["\u3082\u3082\u307e\u308bLabs", "Momomaru Labs"],
+      ["\u3072\u304d\u3082\u8a18", "Hikimoki"],
+      ["\u30a6\u30b5\u30ae\u30de\u30b9\u30af", "Usagi Mask"],
+      ["\u9ce5\u5c0f\u5c4b.txt", "Torigoya.txt"],
+      ["\u56de\u60f3\u9818\u57df", "Kaisou Ryouiki"],
+      ["\u30d7\u30c1\u30ec\u30a2", "Petit Rare"],
+      ["\u6728\u661f\u30da\u30f3\u30ae\u30f3", "Mokusei Penguin"],
+      ["\u307f\u3093\u3068", "Minto"],
+      ["\u795e\u51ea\u6d38", "Kou Kannagi"],
+      ["\u3061\u3087\u30fc", "Cho"],
+      ["\u305d\u30fc\u3044\u3061", "Soichi"],
+      ["\uff54\uff4b\uff54\uff4b", "tktk"],
+      ["\u30a8\u30f3\u30bf\u30fc\u30d6\u30ec\u30a4\u30f3", "Enterbrain"],
+      ["\u837b\u539f", "Ogiwara"],
+      ["\u30ca\u30ab\u30ce\u30a2\u30aa\u30b8", "Nakano Aoji"],
+      ["\u594f\u306d\u3053\u307e", "Kanade Nekoma"],
+      ["\u4f86\u5948\u6d25", "Kurinatsu"],
+      ["\u7d05\u552f\u307e\u3068", "Akai Mato"],
+      ["\u30fb", "- "]
+    ]
+
+    MAP_TITLE_MAP = {
+      "\u30d9\u30ed\u30fc\u3068\u4e09\u5341\u306e\u5f1f\u5b50" => "Bellow and the Thirty Disciples",
+      "\u30d9\u30ed\u30fc\u3068\u4e09\u4eba\u306e\u5f1f\u5b50" => "Bellow and the Three Disciples"
+    }
+
+    UNEQUIP_RE = /\A(.+)\u306e(.+)\u304c\u88c5\u5099\u3067\u304d\u306a\u304f\u306a\u3063\u305f\u3002\z/
+
+    def self.english?
+      defined?($langscore_current_language) && $langscore_current_language == "en"
+    end
+
+    def self.capture_originals
+      return if @orig_consts
+      @orig_consts = {}
+      targets.each do |key, pair|
+        str = pair[0]
+        @orig_consts[key] = str.dup if str.is_a?(String)
+      end
+    rescue Exception
+      @orig_consts = {}
+    end
+
+    def self.targets
+      list = {}
+      list[:event_overflow] = [Vocab::EventOverflow, "Common event call limit exceeded."] if defined?(Vocab::EventOverflow)
+      list[:aft_cnt]        = [AFT_CNT::TEXT, "%s's Counter!"] if defined?(AFT_CNT::TEXT)
+      list[:dual_act]       = [DUAL_ACT_POP::WORD, "Extra Action!"] if defined?(DUAL_ACT_POP::WORD)
+      list[:auto_revive]    = [A_Resurrection::TEXT, " shattered!"] if defined?(A_Resurrection::TEXT)
+      list[:consume_item]   = [CONSUME_ITEM_RATE::TEXT, " was used up!"] if defined?(CONSUME_ITEM_RATE::TEXT)
+      if defined?(STATE_SWAP)
+        list[:ss1] = [STATE_SWAP::MESSAGE1, " swapped status effects!"] if defined?(STATE_SWAP::MESSAGE1)
+        list[:ss2] = [STATE_SWAP::MESSAGE2, " swapped buffs and debuffs!"] if defined?(STATE_SWAP::MESSAGE2)
+        list[:ss3] = [STATE_SWAP::MESSAGE3, " swapped all status effects and buffs!"] if defined?(STATE_SWAP::MESSAGE3)
+        list[:ss4] = [STATE_SWAP::MESSAGE4, " received the transferred status effects!"] if defined?(STATE_SWAP::MESSAGE4)
+        list[:ss5] = [STATE_SWAP::MESSAGE5, " received the transferred buffs and debuffs!"] if defined?(STATE_SWAP::MESSAGE5)
+        list[:ss6] = [STATE_SWAP::MESSAGE6, " received all transferred status effects and buffs!"] if defined?(STATE_SWAP::MESSAGE6)
+      end
+      if defined?(UMSSS_Setting)
+        if defined?(UMSSS_Setting::ReviveGameOverPenaltyForMoneyMessage)
+          list[:go_money] = [UMSSS_Setting::ReviveGameOverPenaltyForMoneyMessage, "Lost %s %s."]
+        end
+        if defined?(UMSSS_Setting::ReviveGameOverPenaltyForExpMessage)
+          list[:go_exp] = [UMSSS_Setting::ReviveGameOverPenaltyForExpMessage, "%s's %s dropped to %s."]
+        end
+      end
+      list
+    end
+
+    def self.apply
+      capture_originals
+      en = english?
+      targets.each do |key, pair|
+        str, en_val = pair
+        next unless str.is_a?(String) && !str.frozen?
+        want = en ? en_val : (@orig_consts[key] || str)
+        str.replace(want) if str != want
+      end
+    rescue Exception
+      nil
+    end
+
+    def self.patch_translated_text(text)
+      return text unless text.is_a?(String)
+      utf = text.dup
+      utf.force_encoding("UTF-8") if utf.respond_to?(:force_encoding)
+      if MAP_TITLE_MAP.key?(utf)
+        return MAP_TITLE_MAP[utf]
+      end
+      if utf.include?("<<Ending Theme>>") || utf.include?("<<Production Assets>>")
+        CREDIT_MAP.each { |jp, en| utf.gsub!(jp, en) }
+        return utf
+      end
+      text
+    rescue Exception
+      text
+    end
+
+    def self.english_seisaku_bitmap
+      if @seisaku_bmp && !@seisaku_bmp.disposed?
+        return @seisaku_bmp
+      end
+      bmp = Bitmap.new(640, 480)
+      bmp.font.name = Font.default_name
+      bmp.font.bold = true
+      bmp.font.outline = true
+      bmp.font.out_color = Color.new(0, 0, 0, 235)
+      bmp.font.color = Color.new(255, 255, 255, 255)
+      bmp.font.size = 24
+      bmp.draw_text(0, 210, 640, 32, "Created by", 1)
+      bmp.font.size = 28
+      bmp.draw_text(0, 244, 640, 36, "Akai Mato", 1)
+      @seisaku_bmp = bmp
+    end
+  end
+end
+
+module Cache
+  class << self
+    alias ke_en_orig_load_bitmap load_bitmap
+    def load_bitmap(folder_name, filename, hue = 0)
+      if KEOptions::EnglishFixes.english? && hue == 0 &&
+         folder_name.to_s.downcase.include?("pictures") &&
+         filename.to_s.downcase == "seisaku"
+        return KEOptions::EnglishFixes.english_seisaku_bitmap
+      end
+      ke_en_orig_load_bitmap(folder_name, filename, hue)
+    end
+  end
+end
+
+class Game_Map
+  alias ke_en_orig_display_name display_name
+  def display_name
+    dn = ke_en_orig_display_name
+    if KEOptions::EnglishFixes.english? && dn.is_a?(String)
+      utf = dn.dup
+      utf.force_encoding("UTF-8") if utf.respond_to?(:force_encoding)
+      return KEOptions::EnglishFixes::MAP_TITLE_MAP[utf] if KEOptions::EnglishFixes::MAP_TITLE_MAP.key?(utf)
+    end
+    dn
+  end
+end
+
+class Game_Message
+  alias ke_en_orig_add add
+  def add(text)
+    if KEOptions::EnglishFixes.english? && text.is_a?(String)
+      utf = text.dup
+      utf.force_encoding("UTF-8") if utf.respond_to?(:force_encoding)
+      if utf =~ KEOptions::EnglishFixes::UNEQUIP_RE
+        text = "#{$1} can no longer equip #{$2}."
+      end
+    end
+    ke_en_orig_add(text)
+  end
+end
+
+if Window_Message.method_defined?(:create_auto_message)
+  class Window_Message < Window_Base
+    alias ke_en_orig_create_auto_message create_auto_message
+    def create_auto_message
+      ke_en_orig_create_auto_message
+      if KEOptions::EnglishFixes.english? && @auto_message && @auto_message.bitmap && !@auto_message.bitmap.disposed?
+        bmp = @auto_message.bitmap
+        bmp.clear
+        bmp.font.size = 15
+        bmp.gradient_fill_rect(0, 6, 140, 9, Color.new(128, 128, 128, 0), Color.new(128, 128, 128, 180), true)
+        bmp.draw_text(0, 0, bmp.width, 15, "Auto-Advance", 1)
+      end
     end
   end
 end
@@ -1968,7 +2186,266 @@ class Sprite_Base < Sprite
   end
 end
 
+#==============================================================================
+# ■ Speaker Delineation — Floating Name Box & Header+Rule for King Exit dialogue
+#==============================================================================
+module KEOptions
+  module SpeakerDelineation
+    ESC_RAW_ALL   = /\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\{\}\\]/
+    ESC_RAW_LEAD  = /\A(?:\s|\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\{\}\\])+/
+    ESC_CONV_ALL  = /\e[A-Za-z]+\[[^\]]*\]|\e[.$|!><^\{\}\\]/
+    ESC_CONV_LEAD = /\A(?:\s|\e[A-Za-z]+\[[^\]]*\]|\e[.$|!><^\{\}\\])+/
+    ESC_CONV_TAIL = /(?:\s|\e[.$|!><^\{\}\\]|\e[Cc]\[\d+\])+\z/
+    JP_OPEN_QUOTES = ["\u300c", "\u300e", "\uff08", "(", "\u226a", "\uff1c"]
+    JP_THOUGHT_OPEN = ["\uff08", "("]
+    JP_SENTENCE_PUNCT = /[\u3002\u3001\uff01\uff1f\u300c\u300d\u300e\u300f]/
+    ALREADY_QUOTED = /\A["\u201c\u300c\u300e(]/
+
+    def self.parse(raw_text, conv_text)
+      return nil unless raw_text.is_a?(String) && conv_text.is_a?(String)
+      raw_norm = raw_text.gsub("\r\n", "\n")
+      conv_norm = conv_text.gsub("\r\n", "\n")
+      raw_lines = raw_norm.split("\n", -1)
+      conv_lines = conv_norm.split("\n", -1)
+      raw_lines.pop while !raw_lines.empty? && raw_lines.last.empty?
+      conv_lines.pop while !conv_lines.empty? && conv_lines.last.empty?
+      return nil if raw_lines.size < 2 || conv_lines.size < 2
+
+      o0 = raw_lines[0].gsub(ESC_RAW_ALL, "").strip
+      o1 = raw_lines[1].sub(ESC_RAW_LEAD, "").strip
+      e0 = conv_lines[0].gsub(ESC_CONV_ALL, "").strip
+      e1 = conv_lines[1].sub(ESC_CONV_LEAD, "").strip
+      return nil if o0.empty? || o1.empty? || e0.empty? || e1.empty?
+
+      first_jp = o1[0, 1]
+      return nil unless JP_OPEN_QUOTES.include?(first_jp)
+      return nil if o0.length > 20 || o0 =~ JP_SENTENCE_PUNCT
+      return nil if e0.length > 32 || e0.split.size > 5
+      if e0 != "???" && e0 =~ /[.,;!?]\z/
+        return nil
+      end
+      return nil if e0 =~ /\A["'\u201c(\u300c\u300e]/ || e0.start_with?("...")
+
+      kind = JP_THOUGHT_OPEN.include?(first_jp) ? :thought : :speech
+      leading_escapes = conv_lines[0].scan(ESC_CONV_ALL).join
+      body = conv_lines[1..-1].join("\n")
+      body << "\n" if conv_norm.end_with?("\n")
+
+      {
+        :name => e0,
+        :kind => kind,
+        :open_jp => first_jp,
+        :leading_escapes => leading_escapes,
+        :line0 => conv_lines[0],
+        :body => body
+      }
+    rescue Exception
+      nil
+    end
+
+    def self.wrap_speech_quotes(body, kind, quote_mode = 0, open_jp = "\u300c")
+      return body unless kind == :speech
+      return body if quote_mode == 2
+      lead = ""
+      rest = body
+      if body =~ ESC_CONV_LEAD
+        lead = $&
+        rest = $'
+      end
+      return body if rest.empty? || rest =~ ALREADY_QUOTED
+
+      tail = ""
+      core = rest
+      if rest =~ ESC_CONV_TAIL
+        tail = $&
+        core = $`
+      end
+      return body if core.empty?
+
+      if quote_mode == 1
+        if open_jp == "\u300e"
+          open_q, close_q = "\u300e", "\u300f"
+        else
+          open_q, close_q = "\u300c", "\u300d"
+        end
+      else
+        open_q, close_q = "\"", "\""
+      end
+      "#{lead}#{open_q}#{core}#{close_q}#{tail}"
+    rescue Exception
+      body
+    end
+  end
+end
+
+class Window_SpeakerName < Window_Base
+  SPEECH_COLOR  = Color.new(255, 224, 132, 255)
+  THOUGHT_COLOR = Color.new(160, 220, 255, 255)
+  DIM_BG_COLOR  = Color.new(0, 0, 0, 180)
+  SPEECH_RULE   = Color.new(255, 224, 132, 160)
+  THOUGHT_RULE  = Color.new(160, 220, 255, 160)
+
+  def initialize(message_window)
+    @message_window = message_window
+    @speaker_name = ""
+    @speaker_kind = :speech
+    @active_speaker = false
+    super(0, 0, 140, 42)
+    self.z = message_window.z + 2
+    self.openness = 0
+    self.visible = false
+  end
+
+  def standard_padding
+    8
+  end
+
+  def clear_speaker
+    @active_speaker = false
+    @speaker_name = ""
+    self.visible = false
+    self.openness = 0
+  end
+
+  def set_speaker(name, kind)
+    @speaker_name = name.to_s
+    @speaker_kind = kind
+    @active_speaker = !@speaker_name.empty?
+    return clear_speaker unless @active_speaker
+
+    bg = $game_message ? $game_message.background : 0
+    contents.font.name = Font.default_name
+    contents.font.size = Font.default_size
+    contents.font.bold = true
+    tw = text_size(@speaker_name).width
+    new_w = [[tw + 36, 112].max, Graphics.width - 16].min
+    if self.width != new_w
+      self.width = new_w
+      create_contents
+    end
+
+    if bg == 0
+      self.opacity = 255
+      self.back_opacity = KEOptions.window_back_opacity
+    else
+      self.opacity = 0
+      self.back_opacity = 0
+    end
+
+    refresh_speaker(bg)
+    sync_with_message
+  end
+
+  def refresh_speaker(bg = 0)
+    contents.clear
+    reset_font_settings
+    if bg != 0
+      contents.fill_rect(0, 0, contents_width, contents_height, DIM_BG_COLOR)
+      rule_col = (@speaker_kind == :thought) ? THOUGHT_RULE : SPEECH_RULE
+      contents.fill_rect(4, contents_height - 2, contents_width - 8, 2, rule_col)
+    end
+    contents.font.bold = true
+    contents.font.outline = true
+    contents.font.color = (@speaker_kind == :thought) ? THOUGHT_COLOR : SPEECH_COLOR
+    draw_text(0, 0, contents_width, line_height, @speaker_name, 1)
+  end
+
+  def sync_with_message
+    return unless @message_window && !@message_window.disposed?
+    unless @active_speaker && KEOptions[:speaker_style] == 0
+      self.visible = false
+      return
+    end
+    self.x = @message_window.x + 8
+    if @message_window.y >= self.height - 4
+      self.y = @message_window.y - self.height + 4
+    else
+      self.y = @message_window.y + @message_window.height - 4
+    end
+    self.z = @message_window.z + 2
+    self.openness = @message_window.openness
+    self.visible = @message_window.visible && @message_window.openness > 0
+  end
+
+  def update
+    super
+    sync_with_message
+  end
+end
+
 class Window_Message < Window_Base
+  alias ke_spk_orig_create_all_windows create_all_windows
+  def create_all_windows
+    ke_spk_orig_create_all_windows
+    @ke_name_window = Window_SpeakerName.new(self)
+  end
+
+  alias ke_spk_orig_dispose_all_windows dispose_all_windows
+  def dispose_all_windows
+    ke_spk_orig_dispose_all_windows
+    if @ke_name_window && !@ke_name_window.disposed?
+      @ke_name_window.dispose
+    end
+  end
+
+  alias ke_spk_orig_update_all_windows update_all_windows
+  def update_all_windows
+    ke_spk_orig_update_all_windows
+    @ke_name_window.update if @ke_name_window && !@ke_name_window.disposed?
+  end
+
+  alias ke_spk_orig_update update
+  def update
+    ke_spk_orig_update
+    @ke_name_window.sync_with_message if @ke_name_window && !@ke_name_window.disposed?
+  end
+
+  alias ke_spk_orig_process_all_text process_all_text
+  def process_all_text
+    @ke_in_message_text = true
+    begin
+      ke_spk_orig_process_all_text
+    ensure
+      @ke_in_message_text = false
+    end
+  end
+
+  alias ke_spk_orig_convert_escape_characters convert_escape_characters
+  def convert_escape_characters(text)
+    converted = ke_spk_orig_convert_escape_characters(text)
+    return converted unless @ke_in_message_text
+
+    @ke_header_rule = nil
+    style = KEOptions[:speaker_style].to_i
+    qmode = KEOptions[:dialogue_quotes].to_i
+    if style == 2 && qmode == 2
+      @ke_name_window.clear_speaker if @ke_name_window && !@ke_name_window.disposed?
+      return converted
+    end
+
+    info = KEOptions::SpeakerDelineation.parse(text, converted)
+    unless info
+      @ke_name_window.clear_speaker if @ke_name_window && !@ke_name_window.disposed?
+      return converted
+    end
+
+    quoted_body = KEOptions::SpeakerDelineation.wrap_speech_quotes(
+      info[:body], info[:kind], qmode, info[:open_jp]
+    )
+    if style == 0
+      @ke_name_window.set_speaker(info[:name], info[:kind]) if @ke_name_window && !@ke_name_window.disposed?
+      "#{info[:leading_escapes]}#{quoted_body}"
+    elsif style == 1
+      @ke_name_window.clear_speaker if @ke_name_window && !@ke_name_window.disposed?
+      @ke_header_rule = info[:kind]
+      col = (info[:kind] == :thought) ? "\eC[4]" : "\eC[14]"
+      "#{info[:leading_escapes]}#{col}#{info[:name]}\eC[0]\n#{quoted_body}"
+    else
+      @ke_name_window.clear_speaker if @ke_name_window && !@ke_name_window.disposed?
+      "#{info[:line0]}\n#{quoted_body}"
+    end
+  end
+
   alias ke_orig_clear_flags clear_flags
   def clear_flags
     ke_orig_clear_flags
@@ -1980,6 +2457,12 @@ class Window_Message < Window_Base
     ke_orig_new_page(text, pos)
     @ke_char_counter = 0
     @show_fast = true if KEOptions[:text_speed] == 2
+    if @ke_header_rule && contents && !contents.disposed?
+      c1 = (@ke_header_rule == :thought) ? Color.new(160, 220, 255, 165) : Color.new(255, 224, 132, 165)
+      c2 = (@ke_header_rule == :thought) ? Color.new(160, 220, 255, 20)  : Color.new(255, 224, 132, 20)
+      contents.gradient_fill_rect(0, line_height - 1, contents_width, 1, c1, c2)
+      @ke_header_rule = nil
+    end
   end
 
   alias ke_orig_wait_for_one_character wait_for_one_character
@@ -2001,6 +2484,7 @@ class Window_Message < Window_Base
   def close_and_wait
     KEOptions.skip_toggled = false
     ke_orig_close_and_wait
+    @ke_name_window.clear_speaker if @ke_name_window && !@ke_name_window.disposed?
   end
 end
 
@@ -2128,29 +2612,7 @@ class Scene_Title < Scene_Base
 end
 
 # Hook King Exit's Custom Menu Base (CAO::CM) submenu under Options (:sample)
-if defined?(CAO::CM)
-  CAO::CM::COMMAND_ITEMS[:ke_options] = {
-    :name    => "Settings",
-    :command => :command_ke_options,
-    :help    => "Configure graphics, audio, controls, and gameplay."
-  }
-  if CAO::CM::COMMANDS[:sub_sample]
-    sub = CAO::CM::COMMANDS[:sub_sample]
-    pos = sub.index(:audio)
-    if pos
-      sub[pos] = :ke_options
-    elsif !sub.include?(:ke_options)
-      sub.unshift(:ke_options)
-    end
-  end
-
-  class Scene_Menu
-    def command_ke_options
-      Scene_Options.initial_category = :graphics
-      SceneManager.call(Scene_Options)
-    end
-  end
-else
+unless defined?(CAO::CM)
   class Window_MenuCommand < Window_Command
     alias ke_orig_add_original_commands add_original_commands
     def add_original_commands
@@ -2298,6 +2760,10 @@ class Window_OptionsList < Window_Selectable
        :help => "Choose a color tint for dialogue and menus."},
       {:type => :cycle,  :key => :font_style,       :label => "Font Style",
        :help => "Adjust text weight, shadow, and outline style."},
+      {:type => :cycle,  :key => :speaker_style,    :label => "Speaker Style",
+       :help => "Name Box, Header + Rule, or Default dialogue layout."},
+      {:type => :cycle,  :key => :dialogue_quotes,  :label => "Dialogue Quotes",
+       :help => "Wrap spoken lines in English (\"...\"), Japanese (\u300c...\u300d), or Off."},
       {:type => :toggle, :key => :screen_shake,     :label => "Screen Shake",
        :help => "Enable or disable camera shake effects."},
       {:type => :toggle, :key => :screen_flash,     :label => "Screen Flash",
@@ -2384,8 +2850,10 @@ class Window_OptionsList < Window_Selectable
       when :resolution   then (KEOptions::RESOLUTIONS[idx] || KEOptions::RESOLUTIONS[0])[0]
       when :aspect_mode  then KEOptions::ASPECT_MODES[idx] || "Keep 4:3"
       when :scale_filter then KEOptions::SCALE_FILTERS[idx] || "Smooth"
-      when :window_theme then (KEOptions::WINDOW_THEMES[idx] || KEOptions::WINDOW_THEMES[0])[0]
-      when :font_style   then (KEOptions::FONT_STYLES[idx] || KEOptions::FONT_STYLES[0])[0]
+      when :window_theme  then (KEOptions::WINDOW_THEMES[idx] || KEOptions::WINDOW_THEMES[0])[0]
+      when :font_style    then (KEOptions::FONT_STYLES[idx] || KEOptions::FONT_STYLES[0])[0]
+      when :speaker_style   then KEOptions::SPEAKER_STYLES[idx] || "Name Box"
+      when :dialogue_quotes then KEOptions::DIALOGUE_QUOTES[idx] || "English (\"...\")"
       when :text_speed   then KEOptions::TEXT_SPEEDS[idx] || "Normal"
       when :skip_mode    then KEOptions::SKIP_MODES[idx] || "Hold"
       when :battle_speed then (KEOptions::BATTLE_SPEEDS[idx] || KEOptions::BATTLE_SPEEDS[1])[0]
@@ -2530,8 +2998,10 @@ class Window_OptionsList < Window_Selectable
     when :resolution   then KEOptions::RESOLUTIONS.size
     when :aspect_mode  then KEOptions::ASPECT_MODES.size
     when :scale_filter then KEOptions::SCALE_FILTERS.size
-    when :window_theme then KEOptions::WINDOW_THEMES.size
-    when :font_style   then KEOptions::FONT_STYLES.size
+    when :window_theme  then KEOptions::WINDOW_THEMES.size
+    when :font_style    then KEOptions::FONT_STYLES.size
+    when :speaker_style   then KEOptions::SPEAKER_STYLES.size
+    when :dialogue_quotes then KEOptions::DIALOGUE_QUOTES.size
     when :text_speed   then KEOptions::TEXT_SPEEDS.size
     when :skip_mode    then KEOptions::SKIP_MODES.size
     when :battle_speed then KEOptions::BATTLE_SPEEDS.size
@@ -2790,6 +3260,25 @@ class Scene_Options < Scene_MenuBase
   end
 end
 
+# Register Settings inside King Exit's Custom Menu Base (CAO::CM) submenu using
+# the Scene_Options Class directly so Game_MenuItem#exec handles it cleanly.
+if defined?(CAO::CM)
+  CAO::CM::COMMAND_ITEMS[:ke_options] = {
+    :name    => "Settings",
+    :command => Scene_Options,
+    :help    => "Configure graphics, audio, controls, and gameplay."
+  }
+  if CAO::CM::COMMANDS[:sub_sample]
+    sub = CAO::CM::COMMANDS[:sub_sample]
+    pos = sub.index(:audio)
+    if pos
+      sub[pos] = :ke_options
+    elsif !sub.include?(:ke_options)
+      sub.unshift(:ke_options)
+    end
+  end
+end
+
 #==============================================================================
 # ■ Initialize options at boot (before Main runs SceneManager.run)
 #==============================================================================
@@ -2800,6 +3289,7 @@ module SceneManager
 
     def run
       KEOptions.init
+      KEOptions::EnglishFixes.apply if defined?(KEOptions::EnglishFixes)
       KEOptions::InputHook.capturing = false
       KEOptions::InputHook.flush_latches
       KEOptions.skip_toggled = false
