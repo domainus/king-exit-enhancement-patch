@@ -14,7 +14,7 @@ import rgss3a
 import rvdata2
 
 PATCH_DIR = Path(__file__).resolve().parent
-LIVE_GAME_DIR = Path("/home/ryan/Games/English.ver King Exit (RJ01554607)/kingexit")
+LIVE_GAME_DIR = Path(os.environ["KING_EXIT_DIR"]) if os.environ.get("KING_EXIT_DIR") else None
 
 
 def sha256_file(path: Path) -> str:
@@ -46,8 +46,8 @@ class TestKingExitPatch(unittest.TestCase):
         self.assertGreater(dll.stat().st_size, 4096)
 
     def test_rgss3a_roundtrip_and_apply_restore(self):
-        if not (LIVE_GAME_DIR / "Game.rgss3a").is_file():
-            self.skipTest("King Exit installation not present on this host")
+        if LIVE_GAME_DIR is None or not (LIVE_GAME_DIR / "Game.rgss3a").is_file():
+            self.skipTest("Set KING_EXIT_DIR to run live archive round-trip test")
 
         with tempfile.TemporaryDirectory(prefix="ke-patch-test-") as td:
             work = Path(td) / "kingexit"
