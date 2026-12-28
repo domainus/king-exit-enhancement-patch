@@ -792,8 +792,15 @@ module KEOptions
       fg = api("user32", "GetForegroundWindow", [], "L")
       return true unless fg
       cur = fg.call
-      return true if cur == 0
-      cur == h
+      return true if cur == 0 || cur == h
+      get_tid = api("user32", "GetWindowThreadProcessId", ["L", "p"], "L")
+      my_pid = get_current_pid
+      if get_tid && my_pid != 0
+        pid_buf = [0].pack("L")
+        get_tid.call(cur, pid_buf)
+        return true if pid_buf.unpack("L")[0] == my_pid
+      end
+      false
     rescue Exception
       true
     end
@@ -2391,15 +2398,60 @@ end
 #==============================================================================
 module KEOptions
   module SpeakerDelineation
-    ESC_RAW_ALL   = /\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\{\}\\]/
-    ESC_RAW_LEAD  = /\A(?:\s|\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\{\}\\])+/
-    ESC_CONV_ALL  = /\e[A-Za-z]+\[[^\]]*\]|\e[.$|!><^\{\}\\]/
-    ESC_CONV_LEAD = /\A(?:\s|\e[A-Za-z]+\[[^\]]*\]|\e[.$|!><^\{\}\\])+/
-    ESC_CONV_TAIL = /(?:\s|\e[.$|!><^\{\}\\]|\e[Cc]\[\d+\])+\z/
-    JP_OPEN_QUOTES = ["\u300c", "\u300e", "\uff08", "(", "\u226a", "\uff1c"]
+    ESC_RAW_ALL   = /\\[A-Za-z]+\[[^\]]*\]|\\(?:DF|SAVE|LOAD)(?![A-Za-z])|\\[Aa](?=[^a-z]|\z)|\\[.$|!><^\{\}\\]/
+    ESC_RAW_LEAD  = /\A(?:[\s\u3000]|\\[A-Za-z]+\[[^\]]*\]|\\(?:DF|SAVE|LOAD)(?![A-Za-z])|\\[Aa](?=[^a-z]|\z)|\\[.$|!><^\{\}\\])+/
+    ESC_CONV_ALL  = /\e[A-Za-z]+\[[^\]]*\]|\e(?:DF|SAVE|LOAD)(?![A-Za-z])|\e[Aa](?=[^a-z]|\z)|\e[.$|!><^\{\}\\]/
+    ESC_CONV_LEAD = /\A(?:[\s\u3000]|\e[A-Za-z]+\[[^\]]*\]|\e(?:DF|SAVE|LOAD)(?![A-Za-z])|\e[Aa](?=[^a-z]|\z)|\e[.$|!><^\{\}\\])+/
+    ESC_CONV_TAIL = /(?:[\s\u3000]|\e[.$|!><^\{\}\\]|\e[Cc]\[\d+\])+\z/
+    JP_OPEN_QUOTES  = ["\u300c", "\u300e", "\uff08", "(", "\u226a", "\uff1c"]
+    JP_SPEECH_CLOSE = { "\u300c" => "\u300d", "\u300e" => "\u300f" }
     JP_THOUGHT_OPEN = ["\uff08", "("]
-    JP_SENTENCE_PUNCT = /[\u3002\u3001\uff01\uff1f\u300c\u300d\u300e\u300f]/
+    JP_SENTENCE_PUNCT = /[\u3002\u3001\uff01\u300c\u300d\u300e\u300f]/
     ALREADY_QUOTED = /\A["\u201c\u300c\u300e(]/
+    CONTRACTION_RE = /'(?:m|ve|re|t|ll|d)\b/i
+
+    JP_SPEAKER_FALLBACK = {
+      "\u30b2\u30aa\u30eb\u30a4\u30fc\u30b9" => "Geolouise",
+      "\u30b0\u30a4\u30fc\u30cd"             => "Guine",
+      "\u30b5\u30df\u30c0\u30ec"             => "Samidare",
+      "\u30b9\u30c6\u30a3\u30a2\u30e9"       => "Stiara",
+      "\uff1f\uff1f\uff1f"                   => "???",
+      "\u56da\u4eba"                         => "Prisoner",
+      "\u5b50\u4f9b"                         => "Child",
+      "\u30d5\u30a1\u30f3\uff18\u53f7"       => "Fan 8",
+      "\u30ab\u30e9\u306e\u9a0e\u58eb"       => "Empty Knight"
+    }
+
+    SPEAKER_TYPO_FIX = {
+      "Disicple 2" => "Disciple 2"
+    }
+
+    def self.strip_all(s)
+      s.gsub(/\A[\s\u3000]+|[\s\u3000]+\z/, "")
+    end
+
+    def self.valid_jp_speaker?(o0)
+      return false if o0.empty? || o0.length > 20
+      return false if o0 =~ /\A[\u3010\u300c\u300e\uff08(]/
+      return false if o0 =~ JP_SENTENCE_PUNCT
+      return false if o0 =~ /[\u304b\u306e]\uff1f\z/
+      return false if o0.end_with?("\uff1f") && o0.length > 12
+      true
+    end
+
+    def self.valid_en_speaker?(e0)
+      return false if e0.empty? || e0.length > 44 || e0.split.size > 6
+      return false if e0 =~ /\A["'\u201c(\u300c\u300e\u3010]/ || e0.start_with?("...")
+      return false if e0.include?("...") || e0 =~ CONTRACTION_RE
+      return false if e0.include?("!")
+      if e0.include?("?")
+        unless e0 =~ /\A\?+\z/
+          return false unless e0.end_with?("?") && !e0[0...-1].include?("?") && e0.split.size <= 3
+        end
+      end
+      return false if e0 =~ /[.,;:]\z/
+      true
+    end
 
     def self.parse(raw_text, conv_text)
       return nil unless raw_text.is_a?(String) && conv_text.is_a?(String)
@@ -2407,38 +2459,98 @@ module KEOptions
       conv_norm = conv_text.gsub("\r\n", "\n")
       raw_lines = raw_norm.split("\n", -1)
       conv_lines = conv_norm.split("\n", -1)
-      raw_lines.pop while !raw_lines.empty? && raw_lines.last.empty?
-      conv_lines.pop while !conv_lines.empty? && conv_lines.last.empty?
-      return nil if raw_lines.size < 2 || conv_lines.size < 2
+      raw_lines.shift while !raw_lines.empty? && strip_all(raw_lines.first).empty?
+      raw_lines.pop   while !raw_lines.empty? && raw_lines.last.empty?
+      conv_lines.shift while !conv_lines.empty? && strip_all(conv_lines.first).empty?
+      conv_lines.pop   while !conv_lines.empty? && conv_lines.last.empty?
+      return nil if raw_lines.empty? || conv_lines.empty?
 
-      o0 = raw_lines[0].gsub(ESC_RAW_ALL, "").strip
-      o1 = raw_lines[1].sub(ESC_RAW_LEAD, "").strip
-      e0 = conv_lines[0].gsub(ESC_CONV_ALL, "").strip
-      e1 = conv_lines[1].sub(ESC_CONV_LEAD, "").strip
-      return nil if o0.empty? || o1.empty? || e0.empty? || e1.empty?
+      o0_clean = strip_all(raw_lines[0].gsub(ESC_RAW_ALL, ""))
+      o0 = o0_clean.sub(/\A\]+/, "")
 
-      first_jp = o1[0, 1]
-      return nil unless JP_OPEN_QUOTES.include?(first_jp)
-      return nil if o0.length > 20 || o0 =~ JP_SENTENCE_PUNCT
-      return nil if e0.length > 32 || e0.split.size > 5
-      if e0 != "???" && e0 =~ /[.,;!?]\z/
+      # Speakerless pure quoted line in JP (e.g. disembodied voices in 「...」 / 『...』)
+      if !o0.empty? && JP_SPEECH_CLOSE.key?(o0[0, 1])
+        full_jp = strip_all(raw_lines.join("\n").gsub(ESC_RAW_ALL, ""))
+        if full_jp.end_with?(JP_SPEECH_CLOSE[o0[0, 1]])
+          body = conv_lines.join("\n")
+          body << "\n" if conv_norm.end_with?("\n")
+          return {
+            :name => "",
+            :kind => :speech,
+            :open_jp => o0[0, 1],
+            :leading_escapes => "",
+            :line0 => nil,
+            :body => body
+          }
+        end
         return nil
       end
-      return nil if e0 =~ /\A["'\u201c(\u300c\u300e]/ || e0.start_with?("...")
 
-      kind = JP_THOUGHT_OPEN.include?(first_jp) ? :thought : :speech
-      leading_escapes = conv_lines[0].scan(ESC_CONV_ALL).join
-      body = conv_lines[1..-1].join("\n")
-      body << "\n" if conv_norm.end_with?("\n")
+      return nil if raw_lines.size < 2
 
-      {
-        :name => e0,
-        :kind => kind,
-        :open_jp => first_jp,
-        :leading_escapes => leading_escapes,
-        :line0 => conv_lines[0],
-        :body => body
-      }
+      o1 = strip_all(raw_lines[1].sub(ESC_RAW_LEAD, ""))
+      return nil if o1.empty?
+
+      first_jp = o1[0, 1]
+      is_quote = JP_OPEN_QUOTES.include?(first_jp)
+      is_stiara_chant = (o0 == "\u30b9\u30c6\u30a3\u30a2\u30e9" && o1.start_with?("\u30fb\u30fb\u3010"))
+      return nil unless is_quote || is_stiara_chant
+      return nil unless valid_jp_speaker?(o0)
+
+      kind = (is_quote && JP_THOUGHT_OPEN.include?(first_jp)) ? :thought : :speech
+      open_jp = is_quote ? first_jp : "\u300c"
+
+      e0_clean = strip_all(conv_lines[0].gsub(ESC_CONV_ALL, ""))
+      e0 = e0_clean.sub(/\A\]+/, "")
+      e0 = SPEAKER_TYPO_FIX[e0] || e0
+
+      if conv_lines.size >= 2 && valid_en_speaker?(e0)
+        e1 = strip_all(conv_lines[1].sub(ESC_CONV_LEAD, ""))
+        unless e1.empty?
+          leading_escapes = conv_lines[0].scan(ESC_CONV_ALL).join
+          body = conv_lines[1..-1].join("\n")
+          body << "\n" if conv_norm.end_with?("\n")
+          return {
+            :name => e0,
+            :kind => kind,
+            :open_jp => open_jp,
+            :leading_escapes => leading_escapes,
+            :line0 => conv_lines[0],
+            :body => body
+          }
+        end
+      end
+
+      # Recover speaker nameplate when EN translator omitted line 0 (or omitted "..." body)
+      fb = JP_SPEAKER_FALLBACK[o0]
+      if fb
+        if conv_lines.size == 1 && e0 == fb
+          leading_escapes = conv_lines[0].scan(ESC_CONV_ALL).join
+          body = "..."
+          body << "\n" if conv_norm.end_with?("\n")
+          return {
+            :name => fb,
+            :kind => kind,
+            :open_jp => open_jp,
+            :leading_escapes => leading_escapes,
+            :line0 => conv_lines[0],
+            :body => body
+          }
+        else
+          body = conv_lines.join("\n")
+          body << "\n" if conv_norm.end_with?("\n")
+          return {
+            :name => fb,
+            :kind => kind,
+            :open_jp => open_jp,
+            :leading_escapes => "",
+            :line0 => fb,
+            :body => body
+          }
+        end
+      end
+
+      nil
     rescue Exception
       nil
     end
@@ -2491,6 +2603,7 @@ class Window_SpeakerName < Window_Base
     @speaker_kind = :speech
     @active_speaker = false
     super(0, 0, 140, 42)
+    @ke_fixed_opacity = true
     self.z = message_window.z + 2
     self.openness = 0
     self.visible = false
@@ -2563,6 +2676,8 @@ class Window_SpeakerName < Window_Base
       self.y = @message_window.y + @message_window.height - 4
     end
     self.z = @message_window.z + 2
+    bg = $game_message ? $game_message.background : 0
+    self.back_opacity = (bg == 0) ? KEOptions.window_back_opacity : 0
     self.openness = @message_window.openness
     self.visible = @message_window.visible && @message_window.openness > 0
   end
@@ -2594,10 +2709,67 @@ class Window_Message < Window_Base
     @ke_name_window.update if @ke_name_window && !@ke_name_window.disposed?
   end
 
+  if method_defined?(:update_hide_auto)
+    alias ke_fix_orig_update_hide_auto update_hide_auto
+    def update_hide_auto
+      # Prevent BTN_HIDE (:A / Dash) pressed while walking on the map or between
+      # boxes from pre-hiding the next dialogue window until the player hits :C.
+      if !open? || !($game_message && $game_message.busy?)
+        if @hide_mode
+          @hide_mode = false
+          self.visible = true
+        end
+        return false
+      end
+      ke_fix_orig_update_hide_auto
+    end
+  end
+
+  alias ke_fix_orig_open_and_wait open_and_wait
+  def open_and_wait
+    if @hide_mode
+      @hide_mode = false
+      self.visible = true
+    end
+    ke_fix_orig_open_and_wait
+  end
+
   alias ke_spk_orig_update update
   def update
+    # Allow :C / Skip to immediately finish character fade-in during process_all_text
+    if @ke_in_message_text && !self.pause && !@auto && !@hide_mode &&
+       (Input.trigger?(:C) || (respond_to?(:skip_execute) && skip_execute))
+      @show_fast = true
+    end
     ke_spk_orig_update
     @ke_name_window.sync_with_message if @ke_name_window && !@ke_name_window.disposed?
+  end
+
+  alias ke_fix_orig_process_escape_character process_escape_character
+  def process_escape_character(code, text, pos)
+    was_p = @ke_in_portrait_esc
+    @ke_in_portrait_esc = (code == 'l' || code == 'c' || code == 'r')
+    begin
+      ke_fix_orig_process_escape_character(code, text, pos)
+    ensure
+      @ke_in_portrait_esc = was_p
+    end
+  end
+
+  alias ke_fix_orig_wait wait
+  def wait(duration)
+    if @ke_in_portrait_esc
+      # Let portrait slide-in animation continue in the background without
+      # stalling 266ms on an empty box when Instant text, Skip, or :C is used.
+      duration.to_i.times do
+        update_show_fast unless @auto
+        break if @show_fast || KEOptions[:text_speed] == 2 ||
+                 (respond_to?(:skip_execute) && skip_execute)
+        Fiber.yield
+      end
+      return
+    end
+    ke_fix_orig_wait(duration)
   end
 
   alias ke_spk_orig_process_all_text process_all_text
@@ -2632,6 +2804,10 @@ class Window_Message < Window_Base
     quoted_body = KEOptions::SpeakerDelineation.wrap_speech_quotes(
       info[:body], info[:kind], qmode, info[:open_jp]
     )
+    if info[:name].empty?
+      @ke_name_window.clear_speaker if @ke_name_window && !@ke_name_window.disposed?
+      return quoted_body
+    end
     if style == 0
       @ke_name_window.set_speaker(info[:name], info[:kind]) if @ke_name_window && !@ke_name_window.disposed?
       "#{info[:leading_escapes]}#{quoted_body}"
@@ -2642,7 +2818,7 @@ class Window_Message < Window_Base
       "#{info[:leading_escapes]}#{col}#{info[:name]}\eC[0]\n#{quoted_body}"
     else
       @ke_name_window.clear_speaker if @ke_name_window && !@ke_name_window.disposed?
-      "#{info[:line0]}\n#{quoted_body}"
+      info[:line0] ? "#{info[:line0]}\n#{quoted_body}" : quoted_body
     end
   end
 
@@ -2658,9 +2834,13 @@ class Window_Message < Window_Base
     @ke_char_counter = 0
     @show_fast = true if KEOptions[:text_speed] == 2
     if @ke_header_rule && contents && !contents.disposed?
-      c1 = (@ke_header_rule == :thought) ? Color.new(160, 220, 255, 165) : Color.new(255, 224, 132, 165)
-      c2 = (@ke_header_rule == :thought) ? Color.new(160, 220, 255, 20)  : Color.new(255, 224, 132, 20)
-      contents.gradient_fill_rect(0, line_height - 1, contents_width, 1, c1, c2)
+      rx = new_line_x
+      rw = contents_width - rx
+      if rw > 16
+        c1 = (@ke_header_rule == :thought) ? Color.new(160, 220, 255, 165) : Color.new(255, 224, 132, 165)
+        c2 = (@ke_header_rule == :thought) ? Color.new(160, 220, 255, 20)  : Color.new(255, 224, 132, 20)
+        contents.gradient_fill_rect(rx, line_height - 1, rw, 1, c1, c2)
+      end
       @ke_header_rule = nil
     end
   end
@@ -2683,6 +2863,10 @@ class Window_Message < Window_Base
   alias ke_orig_close_and_wait close_and_wait
   def close_and_wait
     KEOptions.skip_toggled = false
+    if @hide_mode
+      @hide_mode = false
+      self.visible = true
+    end
     ke_orig_close_and_wait
     @ke_name_window.clear_speaker if @ke_name_window && !@ke_name_window.disposed?
   end
@@ -2705,9 +2889,14 @@ class Window_Message < Window_Base
   end
 
   # Integrate Hold/Toggle Message Skip cleanly with WdTk::MesEff and SUI auto_mode
+  # while eliminating the 166ms wait(10) dead zone that swallowed quick A presses.
   def input_pause
     self.pause = true
-    wait(10)
+    wait_frames = (Input.trigger?(:C) || Input.trigger?(:B)) ? 3 : 1
+    wait_frames.times do
+      break if skip_execute || (@message_skip && Input.press?(:A))
+      Fiber.yield
+    end
     until Input.trigger?(:B) || Input.trigger?(:C) || skip_execute ||
           (@message_skip && Input.press?(:A)) ||
           (respond_to?(:auto_mode) && auto_mode)
