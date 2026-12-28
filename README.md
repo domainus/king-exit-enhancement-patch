@@ -13,8 +13,8 @@ Adds a full **Options** menu (`Options.ini`), GPU-accelerated window scaling (`k
   - Live **Master**, **Music (BGM)**, **Ambience (BGS)**, **Fanfares (ME)**, and **Sound Effects (SE)** sliders (`0%–100%`), **Mute All Audio**, and **Mute When Unfocused**.
   - Imports existing `Game.ini` `[AudioVol]` settings on first run and prevents double-scaling with King Exit's built-in `HZM_VXA::AudioVol`.
 - **Controls**
-  - **Classic** and **WASD** presets plus individual keyboard rebinding for movement, Confirm, Cancel/Menu, Dash/Hide, Page Up/Backlog, Page Down, Scene Skip (`:X`), Auto-Advance (`:Y`), and Message Skip (`:SKIP`).
-  - Preserves native gamepad input and avoids phantom release triggers.
+  - **Keyboard:** **Classic** and **WASD** presets plus individual key rebinding for movement, Confirm, Cancel/Menu, Dash/Hide, Page Up/Backlog, Page Down, Scene Skip (`:X`), Auto-Advance (`:Y`), and Message Skip (`:SKIP`).
+  - **Controller (XInput):** **Xbox (A=OK)** and **Nintendo (B=OK)** presets plus live per-action button rebinding for all 10 actions (including Scene Skip, Auto-Advance, Message Skip, Options Menu, and Fullscreen Toggle) with conflict swapping and `[Gamepad]` persistence in `Options.ini` (plus automatic fallback for non-XInput controllers).
 - **Gameplay**
   - **Always Dash**, **Text Speed** (Normal / Fast / Instant), **Message Skip Mode** (Hold / Toggle), **Battle Speed** (`0.75x`–`2.0x`, integrated with XP Style Battle), **Remember Battle Command**, and **Reset All Options**.
 - **Remaining English Translation Fixes**
@@ -22,7 +22,7 @@ Adds a full **Options** menu (`Options.ini`), GPU-accelerated window scaling (`k
 
 ## Installation (Drag & Drop)
 
-1. Download `KingExit-Enhancement-Patch-v0.2.0-DragAndDrop.zip` from the [latest release](https://github.com/domainus/king-exit-enhancement-patch/releases/latest).
+1. Download `KingExit-Enhancement-Patch-v0.2.1-DragAndDrop.zip` from the [latest release](https://github.com/domainus/king-exit-enhancement-patch/releases/latest).
 2. Extract all files directly into your King Exit folder (beside `Game.exe` and `Game.rgss3a`), overwriting `Game.ini` when prompted.
 3. Launch `Game.exe` normally — no Python or Proton launch options required (`ke_scaler.dll` proxies `System\RGSS301.dll` and loads `ke_options.rb` at startup without modifying `Game.rgss3a`).
    - Press **F10** anytime on the Title Screen or map to open **Options** (or use in-game **Options → Settings**).
