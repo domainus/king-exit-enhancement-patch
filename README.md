@@ -20,29 +20,19 @@ Adds a full **Options** menu (`Options.ini`), GPU-accelerated window scaling (`k
 - **Remaining English Translation Fixes**
   - Translates remaining Japanese battle/UI strings (`Auto-Advance`, `%s's Counter!`, `Extra Action!`, Auto-Revive shatter, consumable depleted, State Swap messages, unequip & game-over penalty messages, `Vocab::EventOverflow`), playable map titles (`Bellow and the Thirty/Three Disciples`), Ending Theme & Production Assets credit labels/names, and the `seisaku` opening credit graphic (`Created by / Akai Mato`) when running in English.
 
-## Installation
+## Installation (Drag & Drop)
 
-1. Build `ke_scaler.dll` (or use the prebuilt binary):
-   ```bash
-   make
-   ```
-2. Apply the patch to your King Exit game directory (the folder containing `Game.rgss3a`, or its parent folder):
-   ```bash
-   python3 apply_patch.py "/path/to/English.ver King Exit (RJ01554607)/kingexit"
-   ```
-3. Launch `Game.exe` normally (via Steam / Unifideck / Proton or Windows).
+1. Download `KingExit-Enhancement-Patch-v0.2.0-DragAndDrop.zip` from the [latest release](https://github.com/domainus/king-exit-enhancement-patch/releases/latest).
+2. Extract all files directly into your King Exit folder (beside `Game.exe` and `Game.rgss3a`), overwriting `Game.ini` when prompted.
+3. Launch `Game.exe` normally — no Python or Proton launch options required (`ke_scaler.dll` proxies `System\RGSS301.dll` and loads `ke_options.rb` at startup without modifying `Game.rgss3a`).
    - Press **F10** anytime on the Title Screen or map to open **Options** (or use in-game **Options → Settings**).
    - Press **F11** anytime to toggle Windowed Fullscreen.
 
-## Uninstall / Restore
+## Uninstall
 
-To restore the exact original `Game.rgss3a` byte for byte and remove `ke_scaler.dll`:
+Edit `Game.ini` and change `Library=ke_scaler.dll` back to `Library=System\RGSS301.dll` (and optionally delete `ke_scaler.dll`, `ke_options.rb`, and `Options.ini`). Save files (`Save*.rvdata2`) and `Game.rgss3a` are never modified.
 
-```bash
-python3 apply_patch.py --restore "/path/to/English.ver King Exit (RJ01554607)/kingexit"
-```
-
-Save files (`Save*.rvdata2`) and `Game.ini` are never modified by the installer.
+> **Alternative (CLI installer):** If you prefer to inject into `Game.rgss3a` without touching `Game.ini`, run `python3 apply_patch.py "/path/to/kingexit"` (reversible byte-for-byte via `--restore`).
 
 ## Verification
 
