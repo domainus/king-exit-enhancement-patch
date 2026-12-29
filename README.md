@@ -22,10 +22,10 @@ Adds a full **Options** menu (`Options.ini`), GPU-accelerated window scaling (`k
 
 ## Installation (Drag & Drop)
 
-1. Download `KingExit-Enhancement-Patch-v0.2.2-DragAndDrop.zip` from the [latest release](https://github.com/domainus/king-exit-enhancement-patch/releases/latest).
+1. Download `KingExit-Enhancement-Patch-v0.2.5-DragAndDrop.zip` from the [latest release](https://github.com/domainus/king-exit-enhancement-patch/releases/latest).
 2. Extract all files directly into your King Exit folder (beside `Game.exe` and `Game.rgss3a`), overwriting `Game.ini` when prompted.
 3. Launch `Game.exe` normally — no Python or Proton launch options required (`ke_scaler.dll` proxies `System\RGSS301.dll` and loads `ke_options.rb` at startup without modifying `Game.rgss3a`).
-   - Press **F10** anytime on the Title Screen or map to open **Options** (or use in-game **Options → Settings**).
+   - On the English title screen, use Left or Right to select **Options** between **Re-play** and **Game END...**, then press Confirm. **F10** also opens Options on the title screen or map.
    - Press **F11** anytime to toggle Windowed Fullscreen.
 
 ## Uninstall

@@ -249,6 +249,8 @@ module KEOptions
     :remember_command  => false
   }
 
+  TITLE_MAP_ID = 56
+
   class << self
     attr_reader :data, :bindings, :pad_bindings, :window_opacity_version, :font_version
     attr_accessor :skip_toggled
@@ -513,15 +515,6 @@ module KEOptions
       end
     rescue Exception
       nil
-    end
-
-    TITLE_MAP_ID = 56
-
-    def title_map_active?
-      return false unless SceneManager.scene.is_a?(Scene_Map) && $game_map
-      $game_map.map_id == TITLE_MAP_ID
-    rescue Exception
-      false
     end
 
     def start_or_title_map?
@@ -1437,40 +1430,6 @@ module KEOptions
     def self.refresh
       refresh_brightness
       refresh_fps_visibility
-      refresh_title_hint
-    end
-
-    def self.refresh_title_hint
-      show = KEOptions.title_map_active? && Graphics.brightness >= 200
-      unless show
-        if @hint_sprite && !@hint_sprite.disposed?
-          @hint_sprite.visible = false
-        end
-        return
-      end
-      if !@hint_sprite || @hint_sprite.disposed?
-        if @hint_bmp && !@hint_bmp.disposed?
-          @hint_bmp.dispose
-        end
-        @hint_bmp = Bitmap.new(112, 22)
-        @hint_bmp.font.size = 14
-        @hint_bmp.font.bold = true
-        @hint_bmp.fill_rect(0, 0, 112, 22, Color.new(0, 0, 0, 145))
-        @hint_bmp.fill_rect(0, 0, 112, 1, Color.new(255, 255, 255, 70))
-        @hint_bmp.fill_rect(0, 21, 112, 1, Color.new(255, 255, 255, 70))
-        @hint_bmp.fill_rect(0, 0, 1, 22, Color.new(255, 255, 255, 70))
-        @hint_bmp.fill_rect(111, 0, 1, 22, Color.new(255, 255, 255, 70))
-        @hint_bmp.font.color.set(245, 245, 255, 255)
-        @hint_bmp.draw_text(2, 1, 108, 20, "F10: Options", 1)
-        @hint_sprite = Sprite.new
-        @hint_sprite.z = 99994
-        @hint_sprite.x = Graphics.width - 120
-        @hint_sprite.y = 8
-        @hint_sprite.bitmap = @hint_bmp
-      end
-      @hint_sprite.visible = true
-    rescue Exception
-      nil
     end
 
     def self.refresh_brightness
@@ -1552,17 +1511,14 @@ module KEOptions
       fade_spr = KEOptions::Scaler.fade_sprite
       b_vis = (@bright_sprite && !@bright_sprite.disposed?) ? @bright_sprite.visible : false
       f_vis = (@fps_sprite && !@fps_sprite.disposed?) ? @fps_sprite.visible : false
-      h_vis = (@hint_sprite && !@hint_sprite.disposed?) ? @hint_sprite.visible : false
       d_vis = (fade_spr && !fade_spr.disposed?) ? fade_spr.visible : false
       @bright_sprite.visible = false if b_vis
       @fps_sprite.visible = false if f_vis
-      @hint_sprite.visible = false if h_vis
       fade_spr.visible = false if d_vis
       yield
     ensure
       @bright_sprite.visible = true if b_vis && @bright_sprite && !@bright_sprite.disposed?
       @fps_sprite.visible = true if f_vis && @fps_sprite && !@fps_sprite.disposed?
-      @hint_sprite.visible = true if h_vis && @hint_sprite && !@hint_sprite.disposed?
       fade_spr.visible = true if d_vis && fade_spr && !fade_spr.disposed?
     end
 
@@ -1580,7 +1536,6 @@ module KEOptions
       if KEOptions[:brightness].to_i != 0 && (!@bright_sprite || @bright_sprite.disposed?)
         refresh_brightness
       end
-      refresh_title_hint
 
       if KEOptions[:show_fps]
         refresh_fps_visibility if !@fps_sprite || @fps_sprite.disposed?
@@ -3880,157 +3835,142 @@ end
 # ■ Inline "Options" entry on King Exit's custom Title Map (Map056)
 #==============================================================================
 module KEOptions
-  module TitleInlineOptions
-    CURSOR_EV_IDS = [3, 4, 5, 6]
+  module TitleMenu
+    CURSOR_X = [16, 124, 248, 358, 471]
 
-    class << self
-      attr_reader :selected
-
-      def active?
-        KEOptions.title_map_active?
+    # Map056 uses variable 90 for both EV002 navigation and cursor pages.
+    def self.install(events)
+      return false unless [2, 3, 4, 5, 6].all? { |id| events[id] }
+      page = events[2].pages.first
+      return false unless page && page.trigger == 4 && page.list[-2] && page.list[-2].code == 115
+      list = page.list
+      wraps = list.select { |c| c.code == 122 && c.parameters == [90, 90, 5, 0, 4] }
+      exit_index = list.index { |c| c.code == 111 && c.parameters == [1, 90, 0, 3, 0] }
+      return false unless exit_index && wraps.size == 2
+      wraps.each { |c| c.parameters[4] = CURSOR_X.size }
+      # Let Input time held directions without pausing the confirm branch.
+      list.each do |c|
+        next unless c.code == 111
+        case c.parameters
+        when [11, 6] then c.parameters = [12, "Input.repeat?(:RIGHT)"]
+        when [11, 4] then c.parameters = [12, "Input.repeat?(:LEFT)"]
+        end
       end
+      depth = list[exit_index].indent
+      list[exit_index].parameters[3] = 4
+      list.insert(exit_index,
+        RPG::EventCommand.new(111, depth, [1, 90, 0, 3, 0]),
+        RPG::EventCommand.new(355, depth + 1, ["KEOptions.toggle_options_scene"]),
+        RPG::EventCommand.new(0, depth + 1),
+        RPG::EventCommand.new(412, depth))
 
-      def block_ev_input?
-        active? && (@selected || (@block_frames && @block_frames > 0))
+      list.delete_if { |c| c.code == 230 && c.parameters == [8] }
+
+      # Restarting a parallel interpreter yields an extra frame and loses taps.
+      # Keep the title input event running once per frame until the map changes.
+      list.unshift(RPG::EventCommand.new(118, 0, ["ke_title"]))
+      list[-2] = RPG::EventCommand.new(230, 0, [1])
+      list.insert(-2, RPG::EventCommand.new(119, 0, ["ke_title"]))
+
+      # Reuse the animated gem and the blank page that hides it at the next index.
+      last = events.fetch(4)
+      last.pages.first.condition.variable_value = 4
+      options = Marshal.load(Marshal.dump(events.fetch(6)))
+      options.id = events.keys.max + 1
+      options.pages.each { |page| page.condition.variable_value += 1 }
+      events[options.id] = options
+      [5, 3, 6, options.id, 4].zip(CURSOR_X) do |id, x|
+        events[id].x = (x - 16) / 32.0
       end
+      true
+    end
 
-      def ensure_sprite
-        return if @sprite && !@sprite.disposed?
-        @sprite = Sprite.new
-        @sprite.z = 210
-        bmp = Bitmap.new(104, 34)
-        @sprite.bitmap = bmp
-        @sprite.x = 532
-        @sprite.y = 442
-        @last_sel = nil
-        redraw(false)
-      end
+    # Map056's English parallax includes the captions. Move their original
+    # pixels, filling only the vacated lettering from the scenery above/below.
+    # Each entry is [left, right, top, bottom, horizontal offset].
+    CAPTIONS = [
+      [61, 145, 437, 473, -32],   # Start
+      [187, 291, 447, 472, -52],  # Continue
+      [320, 405, 444, 477, -56],  # Re-play
+      [445, 594, 446, 473, 39]    # Game END...
+    ]
 
-      def redraw(sel)
-        return unless @sprite && !@sprite.disposed? && @sprite.bitmap
-        return if @last_sel == sel
-        @last_sel = sel
-        bmp = @sprite.bitmap
-        bmp.clear
-        if sel
-          # Matching diamond cursor (magenta/white gem matching Map056 casor)
-          cx = 10
-          cy = 17
-          (-7..7).each do |dy|
-            w = 7 - dy.abs
-            bmp.fill_rect(cx - w, cy + dy, w * 2 + 1, 1, Color.new(255, 110, 180, 240))
+    def self.compose(src)
+      bmp = src.clone
+      strips = []
+      CAPTIONS.each do |left, right, top, bottom, dx|
+        rows = {}
+        (left..right).each do |x|
+          # The white outline is brighter than the scenery in these bounds.
+          ink = (top..bottom).select { |y| src.get_pixel(x, y).green > 145 }
+          next if ink.empty?
+          ink.each do |y|
+            rows[y] ||= Rect.new(x - 1, y, 3, 1)
+            rows[y].width = x - rows[y].x + 2
           end
-          (-4..4).each do |dy|
-            w = 4 - dy.abs
-            bmp.fill_rect(cx - w, cy + dy, w * 2 + 1, 1, Color.new(255, 245, 252, 255))
-          end
+          a = ink.first - 3
+          b = ink.last + 3
+          bmp.gradient_fill_rect(x, a, 1, b - a + 1,
+            src.get_pixel(x, a), src.get_pixel(x, b), true)
         end
-        bmp.font.name = Font.default_name
-        bmp.font.size = 24
-        bmp.font.bold = true
-        bmp.font.outline = true
-        bmp.font.out_color = Color.new(0, 0, 0, 235)
-        bmp.font.color = sel ? Color.new(255, 242, 180, 255) : Color.new(255, 255, 255, 245)
-        bmp.draw_text(22, 2, 80, 30, "Options", 0)
+        rows.each_value { |rect| strips << [rect, dx] }
       end
+      strips.each { |r, dx| bmp.blt(r.x + dx, r.y, src, r) }
+      add_options(bmp, src, 372)
+      bmp
+    end
 
-      def set_native_cursors_visible(vis)
-        return unless $game_map && $game_map.events
-        CURSOR_EV_IDS.each do |eid|
-          ev = $game_map.events[eid]
-          ev.transparent = !vis if ev && ev.respond_to?(:transparent=)
+    def self.add_options(bmp, src, x)
+      # Mirror the left curve of Continue's C to close the O.
+      (449..470).each do |y|
+        first = (189..198).find { |i| src.get_pixel(i, y).green > 140 }
+        next unless first
+        (first..198).each do |i|
+          c = src.get_pixel(i, y)
+          next if i > 196 && c.green < 100 && (453..465).include?(y)
+          bmp.set_pixel(x + i - 189, y, c)
+          bmp.set_pixel(x + 208 - i, y, c)
         end
       end
+      # Re-play supplies p, Continue supplies ti and on.
+      bmp.blt(x + 19, 457, src, Rect.new(357, 457, 14, 19))
+      bmp.blt(x + 33, 452, src, Rect.new(234, 452, 16, 18))
+      bmp.blt(x + 49, 457, src, Rect.new(207, 457, 28, 13))
 
-      def update
-        unless active?
-          dispose
-          return
+      # Reduce Start's S to lowercase height, preserving its fine white edge.
+      11.times do |i|
+        14.times do |j|
+          sx = 63 + 2 * i
+          sy = 439 + (j * 2.25).round
+          sum = 0
+          2.times { |a| 2.times { |b| sum += src.get_pixel(sx + a, sy + b).green } }
+          v = [sum * 0.32, 255].min
+          bmp.set_pixel(x + 76 + i, 456 + j, Color.new(v, v, v)) if v >= 72
         end
-        ensure_sprite
-        @sprite.visible = (Graphics.brightness > 0)
-        @block_frames = [@block_frames.to_i - 1, 0].max
-
-        var = $game_variables ? $game_variables[90].to_i : 0
-        if @selected
-          set_native_cursors_visible(false)
-          redraw(true)
-          if Input.trigger?(:RIGHT)
-            @selected = false
-            @block_frames = 4
-            $game_variables[90] = 0 if $game_variables
-            set_native_cursors_visible(true)
-            redraw(false)
-            Sound.play_cursor
-          elsif Input.trigger?(:LEFT)
-            @selected = false
-            @block_frames = 4
-            $game_variables[90] = 3 if $game_variables
-            set_native_cursors_visible(true)
-            redraw(false)
-            Sound.play_cursor
-          elsif Input.trigger?(:C)
-            @block_frames = 4
-            Sound.play_ok
-            Scene_Options.initial_category = :graphics
-            SceneManager.call(Scene_Options)
-          end
-        else
-          set_native_cursors_visible(true)
-          redraw(false)
-          if (var == 3 && Input.trigger?(:RIGHT)) || (var == 0 && Input.trigger?(:LEFT))
-            @selected = true
-            @block_frames = 4
-            set_native_cursors_visible(false)
-            redraw(true)
-            Sound.play_cursor
-          end
-        end
-      rescue Exception
-        nil
-      end
-
-      def dispose
-        if @sprite && !@sprite.disposed?
-          @sprite.bitmap.dispose if @sprite.bitmap && !@sprite.bitmap.disposed?
-          @sprite.dispose
-        end
-        @sprite = nil
-        @last_sel = nil
-        @selected = false
-        @block_frames = 0
-      rescue Exception
-        nil
       end
     end
   end
 end
 
-class Game_Interpreter
-  if method_defined?(:command_111)
-    alias ke_title_orig_command_111 command_111
-    def command_111
-      if @params && @params[0] == 11 && KEOptions::TitleInlineOptions.block_ev_input?
-        @branch[@indent] = false
-        command_skip unless @branch[@indent]
-        return
-      end
-      ke_title_orig_command_111
-    end
+class Game_Map
+  attr_reader :ke_title_menu
+  alias ke_title_setup_events setup_events
+  def setup_events
+    @ke_title_menu = @map_id == KEOptions::TITLE_MAP_ID && @map.parallax_name == "title" &&
+      KEOptions::EnglishFixes.english? &&
+      KEOptions::TitleMenu.install(@map.events)
+    ke_title_setup_events
   end
 end
 
-class Scene_Map < Scene_Base
-  alias ke_title_orig_update update
-  def update
-    KEOptions::TitleInlineOptions.update
-    ke_title_orig_update
-  end
-
-  alias ke_title_orig_terminate terminate
-  def terminate
-    KEOptions::TitleInlineOptions.dispose
-    ke_title_orig_terminate
+module Cache
+  class << self
+    alias ke_title_parallax parallax
+    def parallax(name)
+      src = ke_title_parallax(name)
+      return src unless name == "title" && $game_map && $game_map.ke_title_menu
+      KEOptions::TitleMenu.compose(src)
+    end
   end
 end
 
