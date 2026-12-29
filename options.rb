@@ -228,6 +228,7 @@ module KEOptions
     :brightness        => 0,     # -40..+40 step 10
     :window_opacity    => 75,    # 50..100 step 5 (75% = 192)
     :window_theme      => 0,     # index in WINDOW_THEMES
+    :oled_mode         => false, # True #000000 pure-black window backgrounds for OLED displays
     :font_style        => 0,     # index in FONT_STYLES
     :speaker_style     => 0,     # 0=Name Box, 1=Header + Rule, 2=Default
     :dialogue_quotes   => 0,     # 0=English ("..."), 1=Japanese (「...」), 2=Off
@@ -436,10 +437,16 @@ module KEOptions
     end
 
     def window_back_opacity
+      return 255 if @data[:oled_mode]
       clamp((@data[:window_opacity].to_i * 255 / 100.0).round, 0, 255)
     end
 
     def window_tone_override
+      if @data[:oled_mode]
+        @cached_tone ||= Tone.new
+        @cached_tone.set(-255, -255, -255, 0)
+        return @cached_tone
+      end
       entry = WINDOW_THEMES[@data[:window_theme].to_i]
       return nil unless entry && entry[1]
       r, g, b, gr = entry[1]
@@ -673,7 +680,7 @@ module KEOptions
       lines << "[Graphics]"
       [:display_mode, :resolution, :aspect_mode, :scale_filter,
        :resizable_window, :always_on_top, :brightness, :window_opacity,
-       :window_theme, :font_style, :speaker_style, :dialogue_quotes,
+       :window_theme, :oled_mode, :font_style, :speaker_style, :dialogue_quotes,
        :screen_shake, :screen_flash, :show_fps].each do |k|
         lines << "#{k}=#{@data[k]}"
       end
@@ -1622,9 +1629,31 @@ module KEOptions
   module InputHook
     MANAGED_SYMS = [:UP, :DOWN, :LEFT, :RIGHT, :C, :B, :A, :L, :R, :X, :Y, :Z, :CTRL, :SKIP]
     DIRS = [:DOWN, :LEFT, :RIGHT, :UP]
+    # RGSS3 event commands (Conditional Branch: Button) pass integer Input constants
+    # (e.g. 4=:LEFT, 6=:RIGHT, 13=:C) instead of Symbols. Normalize both.
+    INT_TO_SYM = {
+      2  => :DOWN,
+      4  => :LEFT,
+      6  => :RIGHT,
+      8  => :UP,
+      11 => :A,
+      12 => :B,
+      13 => :C,
+      14 => :X,
+      15 => :Y,
+      16 => :Z,
+      17 => :L,
+      18 => :R,
+      21 => :A,
+      22 => :CTRL
+    }
 
     class << self
       attr_accessor :capturing
+
+      def normalize_sym(sym)
+        sym.is_a?(Integer) ? INT_TO_SYM[sym] : sym
+      end
 
       def init
         return if @ready
@@ -1876,19 +1905,23 @@ module KEOptions
       end
 
       def managed?(sym)
-        @hold && @hold.key?(sym)
+        s = normalize_sym(sym)
+        @hold && s && @hold.key?(s)
       end
 
       def press?(sym)
-        (@hold[sym] || 0) > 0
+        s = normalize_sym(sym)
+        (@hold[s] || 0) > 0
       end
 
       def trigger?(sym)
-        (@hold[sym] || 0) == 1
+        s = normalize_sym(sym)
+        (@hold[s] || 0) == 1
       end
 
       def repeat?(sym)
-        h = @hold[sym] || 0
+        s = normalize_sym(sym)
+        h = @hold[s] || 0
         h == 1 || (h >= 24 && (h - 24) % 6 == 0)
       end
 
@@ -2140,8 +2173,10 @@ class << Graphics
       dur = duration.to_i
       ke_orig_transition(0)
       if dur <= 0
+        # Do not eagerly present on duration=0: scripts like WdTk::PrBtEff
+        # call Graphics.transition(0) before creating shatter sprites, and the
+        # next Graphics.update presents the first animated frame cleanly.
         self.brightness = 0 if was_black
-        KEOptions::Scaler.present
       elsif was_black
         fadein(dur)
       else
@@ -2762,7 +2797,8 @@ class Window_SpeakerName < Window_Base
     contents.clear
     reset_font_settings
     if bg != 0
-      contents.fill_rect(0, 0, contents_width, contents_height, DIM_BG_COLOR)
+      dim_col = KEOptions[:oled_mode] ? Color.new(0, 0, 0, 255) : DIM_BG_COLOR
+      contents.fill_rect(0, 0, contents_width, contents_height, dim_col)
       rule_col = (@speaker_kind == :thought) ? THOUGHT_RULE : SPEECH_RULE
       contents.fill_rect(4, contents_height - 2, contents_width - 8, 2, rule_col)
     end
@@ -3260,6 +3296,8 @@ class Window_OptionsList < Window_Selectable
        :help => "Adjust dialogue and menu window opacity."},
       {:type => :cycle,  :key => :window_theme,     :label => "Window Theme",
        :help => "Choose a color tint for dialogue and menus."},
+      {:type => :toggle, :key => :oled_mode,        :label => "OLED Mode",
+       :help => "Use true #000000 pure-black window backgrounds for OLED displays."},
       {:type => :cycle,  :key => :font_style,       :label => "Font Style",
        :help => "Adjust text weight, shadow, and outline style."},
       {:type => :cycle,  :key => :speaker_style,    :label => "Speaker Style",
@@ -3545,7 +3583,7 @@ class Window_OptionsList < Window_Selectable
       KEOptions::Scaler.mark_dirty
     when :brightness, :show_fps
       KEOptions::Overlay.refresh
-    when :window_opacity
+    when :window_opacity, :oled_mode
       KEOptions.bump_window_opacity
     when :font_style
       KEOptions.apply_font_style
@@ -3835,6 +3873,164 @@ if defined?(CAO::CM)
     elsif !sub.include?(:ke_options)
       sub.unshift(:ke_options)
     end
+  end
+end
+
+#==============================================================================
+# ■ Inline "Options" entry on King Exit's custom Title Map (Map056)
+#==============================================================================
+module KEOptions
+  module TitleInlineOptions
+    CURSOR_EV_IDS = [3, 4, 5, 6]
+
+    class << self
+      attr_reader :selected
+
+      def active?
+        KEOptions.title_map_active?
+      end
+
+      def block_ev_input?
+        active? && (@selected || (@block_frames && @block_frames > 0))
+      end
+
+      def ensure_sprite
+        return if @sprite && !@sprite.disposed?
+        @sprite = Sprite.new
+        @sprite.z = 210
+        bmp = Bitmap.new(104, 34)
+        @sprite.bitmap = bmp
+        @sprite.x = 532
+        @sprite.y = 442
+        @last_sel = nil
+        redraw(false)
+      end
+
+      def redraw(sel)
+        return unless @sprite && !@sprite.disposed? && @sprite.bitmap
+        return if @last_sel == sel
+        @last_sel = sel
+        bmp = @sprite.bitmap
+        bmp.clear
+        if sel
+          # Matching diamond cursor (magenta/white gem matching Map056 casor)
+          cx = 10
+          cy = 17
+          (-7..7).each do |dy|
+            w = 7 - dy.abs
+            bmp.fill_rect(cx - w, cy + dy, w * 2 + 1, 1, Color.new(255, 110, 180, 240))
+          end
+          (-4..4).each do |dy|
+            w = 4 - dy.abs
+            bmp.fill_rect(cx - w, cy + dy, w * 2 + 1, 1, Color.new(255, 245, 252, 255))
+          end
+        end
+        bmp.font.name = Font.default_name
+        bmp.font.size = 24
+        bmp.font.bold = true
+        bmp.font.outline = true
+        bmp.font.out_color = Color.new(0, 0, 0, 235)
+        bmp.font.color = sel ? Color.new(255, 242, 180, 255) : Color.new(255, 255, 255, 245)
+        bmp.draw_text(22, 2, 80, 30, "Options", 0)
+      end
+
+      def set_native_cursors_visible(vis)
+        return unless $game_map && $game_map.events
+        CURSOR_EV_IDS.each do |eid|
+          ev = $game_map.events[eid]
+          ev.transparent = !vis if ev && ev.respond_to?(:transparent=)
+        end
+      end
+
+      def update
+        unless active?
+          dispose
+          return
+        end
+        ensure_sprite
+        @sprite.visible = (Graphics.brightness > 0)
+        @block_frames = [@block_frames.to_i - 1, 0].max
+
+        var = $game_variables ? $game_variables[90].to_i : 0
+        if @selected
+          set_native_cursors_visible(false)
+          redraw(true)
+          if Input.trigger?(:RIGHT)
+            @selected = false
+            @block_frames = 4
+            $game_variables[90] = 0 if $game_variables
+            set_native_cursors_visible(true)
+            redraw(false)
+            Sound.play_cursor
+          elsif Input.trigger?(:LEFT)
+            @selected = false
+            @block_frames = 4
+            $game_variables[90] = 3 if $game_variables
+            set_native_cursors_visible(true)
+            redraw(false)
+            Sound.play_cursor
+          elsif Input.trigger?(:C)
+            @block_frames = 4
+            Sound.play_ok
+            Scene_Options.initial_category = :graphics
+            SceneManager.call(Scene_Options)
+          end
+        else
+          set_native_cursors_visible(true)
+          redraw(false)
+          if (var == 3 && Input.trigger?(:RIGHT)) || (var == 0 && Input.trigger?(:LEFT))
+            @selected = true
+            @block_frames = 4
+            set_native_cursors_visible(false)
+            redraw(true)
+            Sound.play_cursor
+          end
+        end
+      rescue Exception
+        nil
+      end
+
+      def dispose
+        if @sprite && !@sprite.disposed?
+          @sprite.bitmap.dispose if @sprite.bitmap && !@sprite.bitmap.disposed?
+          @sprite.dispose
+        end
+        @sprite = nil
+        @last_sel = nil
+        @selected = false
+        @block_frames = 0
+      rescue Exception
+        nil
+      end
+    end
+  end
+end
+
+class Game_Interpreter
+  if method_defined?(:command_111)
+    alias ke_title_orig_command_111 command_111
+    def command_111
+      if @params && @params[0] == 11 && KEOptions::TitleInlineOptions.block_ev_input?
+        @branch[@indent] = false
+        command_skip unless @branch[@indent]
+        return
+      end
+      ke_title_orig_command_111
+    end
+  end
+end
+
+class Scene_Map < Scene_Base
+  alias ke_title_orig_update update
+  def update
+    KEOptions::TitleInlineOptions.update
+    ke_title_orig_update
+  end
+
+  alias ke_title_orig_terminate terminate
+  def terminate
+    KEOptions::TitleInlineOptions.dispose
+    ke_title_orig_terminate
   end
 end
 
