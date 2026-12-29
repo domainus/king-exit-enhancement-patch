@@ -228,7 +228,7 @@ module KEOptions
     :brightness        => 0,     # -40..+40 step 10
     :window_opacity    => 75,    # 50..100 step 5 (75% = 192)
     :window_theme      => 0,     # index in WINDOW_THEMES
-    :oled_mode         => false, # True #000000 pure-black window backgrounds for OLED displays
+    :oled_mode         => false, # Keep black areas free of additive film noise
     :font_style        => 0,     # index in FONT_STYLES
     :speaker_style     => 0,     # 0=Name Box, 1=Header + Rule, 2=Default
     :dialogue_quotes   => 0,     # 0=English ("..."), 1=Japanese (「...」), 2=Off
@@ -439,16 +439,10 @@ module KEOptions
     end
 
     def window_back_opacity
-      return 255 if @data[:oled_mode]
       clamp((@data[:window_opacity].to_i * 255 / 100.0).round, 0, 255)
     end
 
     def window_tone_override
-      if @data[:oled_mode]
-        @cached_tone ||= Tone.new
-        @cached_tone.set(-255, -255, -255, 0)
-        return @cached_tone
-      end
       entry = WINDOW_THEMES[@data[:window_theme].to_i]
       return nil unless entry && entry[1]
       r, g, b, gr = entry[1]
@@ -2053,6 +2047,19 @@ class << Input
   end
 end
 
+# Additive film grain lifts even fully black map tiles. Keep the game's
+# effect timing intact so switching OLED off restores the current scene.
+class Spriteset_Noise
+  alias ke_noise_update update
+  def update
+    ke_noise_update
+    hide_noise = KEOptions[:oled_mode]
+    return unless hide_noise || @ke_noise_hidden
+    @viewport_base.visible = @viewport_line.visible = @viewport_dot.visible = !hide_noise
+    @ke_noise_hidden = hide_noise
+  end
+end
+
 #==============================================================================
 # ■ Graphics hook — Overlay / FPS / Unfocused mute updates
 #==============================================================================
@@ -2752,8 +2759,7 @@ class Window_SpeakerName < Window_Base
     contents.clear
     reset_font_settings
     if bg != 0
-      dim_col = KEOptions[:oled_mode] ? Color.new(0, 0, 0, 255) : DIM_BG_COLOR
-      contents.fill_rect(0, 0, contents_width, contents_height, dim_col)
+      contents.fill_rect(0, 0, contents_width, contents_height, DIM_BG_COLOR)
       rule_col = (@speaker_kind == :thought) ? THOUGHT_RULE : SPEECH_RULE
       contents.fill_rect(4, contents_height - 2, contents_width - 8, 2, rule_col)
     end
@@ -3246,13 +3252,13 @@ class Window_OptionsList < Window_Selectable
       {:type => :slider, :key => :brightness,       :label => "Screen Brightness",
        :min => -40, :max => 40, :step => 10,
        :help => "Adjust screen brightness (-40% to +40%)."},
+      {:type => :toggle, :key => :oled_mode,        :label => "OLED Mode",
+       :help => "Remove film grain and scratches to keep black tiles and shadows true black."},
       {:type => :slider, :key => :window_opacity,   :label => "Window Opacity",
        :min => 50, :max => 100, :step => 5,
        :help => "Adjust dialogue and menu window opacity."},
       {:type => :cycle,  :key => :window_theme,     :label => "Window Theme",
        :help => "Choose a color tint for dialogue and menus."},
-      {:type => :toggle, :key => :oled_mode,        :label => "OLED Mode",
-       :help => "Use true #000000 pure-black window backgrounds for OLED displays."},
       {:type => :cycle,  :key => :font_style,       :label => "Font Style",
        :help => "Adjust text weight, shadow, and outline style."},
       {:type => :cycle,  :key => :speaker_style,    :label => "Speaker Style",
@@ -3538,7 +3544,7 @@ class Window_OptionsList < Window_Selectable
       KEOptions::Scaler.mark_dirty
     when :brightness, :show_fps
       KEOptions::Overlay.refresh
-    when :window_opacity, :oled_mode
+    when :window_opacity
       KEOptions.bump_window_opacity
     when :font_style
       KEOptions.apply_font_style
