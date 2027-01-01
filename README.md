@@ -20,11 +20,12 @@ Adds a full **Options** menu (`Options.ini`), GPU-accelerated window scaling (`k
 - **Gameplay**
   - **Always Dash**, **Text Speed** (Normal / Fast / Instant), **Message Skip Mode** (Hold / Toggle), **Battle Speed** (`0.75x`–`2.0x`, integrated with XP Style Battle), **Remember Battle Command**, and **Reset All Options**.
 - **Remaining English Translation Fixes**
+  - Fills missing English dialogue and choices, corrects spelling and grammar, and translates skill messages, chapter headings, and map names in existing saves.
   - Translates remaining Japanese battle/UI strings (`Auto-Advance`, `%s's Counter!`, `Extra Action!`, Auto-Revive shatter, consumable depleted, State Swap messages, unequip & game-over penalty messages, `Vocab::EventOverflow`), playable map titles (`Bellow and the Thirty/Three Disciples`), Ending Theme & Production Assets credit labels/names, and the `seisaku` opening credit graphic (`Created by / Akai Mato`) when running in English.
 
 ## Installation (Drag & Drop)
 
-1. Download `KingExit-Enhancement-Patch-v0.2.6-DragAndDrop.zip` from the [latest release](https://github.com/domainus/king-exit-enhancement-patch/releases/latest).
+1. Download `KingExit-Enhancement-Patch-v0.2.7-DragAndDrop.zip` from the [latest release](https://github.com/domainus/king-exit-enhancement-patch/releases/latest).
 2. Extract all files directly into your King Exit folder (beside `Game.exe` and `Game.rgss3a`), overwriting `Game.ini` when prompted.
 3. Launch `Game.exe` normally — no Python or Proton launch options required (`ke_scaler.dll` proxies `System\RGSS301.dll` and loads `ke_options.rb` at startup without modifying `Game.rgss3a`).
    - On the English title screen, use Left or Right to select **Options** between **Re-play** and **Game END...**, then press Confirm. **F10** also opens Options on the title screen or map.

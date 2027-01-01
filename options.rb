@@ -2205,8 +2205,252 @@ end
 #==============================================================================
 # ■ EnglishFixes — Remaining untranslated UI, battle, map, credits & seisaku art
 #==============================================================================
+class LSCSV
+  class << self
+    alias ke_original_table to_hash
+    def to_hash(file)
+      KEOptions::EnglishFixes.edit_table(file, ke_original_table(file))
+    end
+  end
+end
+
+module Langscore
+  class << self
+    alias ke_original_skills updateSkills
+    def updateSkills
+      result = ke_original_skills
+      if KEOptions::EnglishFixes.english?
+        $data_skills.compact.each do |skill|
+          next unless skill.message1 == "あ" || skill.message2 == "あ"
+          if skill.message1 == "あ" || skill.message1 == "cast Fire Formula."
+            skill.message1 = "uses #{skill.name}!"
+          end
+          skill.message2 = ""
+        end
+      end
+      result
+    end
+  end
+end
+
 module KEOptions
   module EnglishFixes
+    BATTLE_TEXT = {
+      :PlayerPosError => "The player's starting position is not set.",
+      :ObtainJobExp => "Earned %s job EXP!",
+      :ObtainEquipExp => "Earned %s equipment EXP!",
+      :ObtainAP => "Earned %s ability points!",
+      :ObtainStatus => "Earned %s stat points!",
+      :ObtainSkillP => "Earned %s skill points!",
+      :ObtainSkill_AP => "%s learned %s!",
+      :EnemySteal => "Stole %2$s from %1$s!",
+      :EnemyNOSteal => "Couldn't steal anything from %s!",
+      :EnemyStealed => "%s has nothing to steal!",
+      :BreakEquip => "%s's %s broke!",
+      :AUTO_GUARD => "%s activated Auto-Guard!",
+      :PayLife => "%s fell!",
+      :Revive => "%s got back up!",
+      :Stand => "%s held on!",
+      :Reverse_deth => "%s reversed the effect!",
+      :Defense => "%s blocked the attack with a barrier!",
+      :LostSkill => "%s can no longer use %s!",
+      :Invalidate => "%s negated the damage!",
+      :CERTAIN_B => "%s deflected the attack!",
+      :PHYSICAL_B => "%s deflected the attack!",
+      :MAGICAL_B => "%s dispelled the magic!",
+      :MultiState => "%s resisted %s!",
+      :FinalCounterAttack => "%s countered with %s before falling!",
+      :MPCONVERT => "%s spent MP instead of taking damage!",
+      :GOLDCONVERT => "%s spent gold instead of taking damage!",
+      :MPDRAIN => "%s drained %s MP!",
+      :GOLDDRAIN => "%s recovered %s gold!",
+      :Ext_CounterAttack => "%s countered with %s!",
+      :ChaseAttack => "%s followed up with another attack!",
+      :NOEFFECT => "It had no effect on %s!"
+    }
+
+    MISSING_TEXT = {
+      "拷問部屋" => "Torture Chamber",
+      "・・・ゲオルイース様、わずかですが食料です。\n他の者に気づかれぬうちにお受け取り下さい。" => "...Lady Geolouise, I've brought a little food.\nPlease take it before anyone notices.",
+      "ここでは看守達に媚を売らぬ限り、囚人は食を失います。\nあなたには先の大戦で故郷を救っていただいた。\nせめてこれを。" => "Prisoners here go hungry unless they flatter the guards.\nYou saved my hometown during the last war.\nPlease, it's the least I can do.",
+      "・・・。\n・・・私に・・・関わるな・・・。" => "...\n...Stay... away from me...",
+      "おい！はやく連れて行け。" => "Hey! Hurry up and take her away!",
+      "【お姉さん】\n「シーン０１の閲覧フラグを設定します。" => "【Attendant】\nChange the viewing status of Scene 01?",
+      "フラグを立てる" => "Mark as viewed",
+      "フラグを解除する" => "Mark as unseen",
+      "そのまま" => "Leave unchanged",
+      "【お姉さん】\n「シーン０２の閲覧フラグを設定します。」" => "【Attendant】\nChange the viewing status of Scene 02?",
+      "【お姉さん】\n「シーン０３の閲覧フラグを設定します。」" => "【Attendant】\nChange the viewing status of Scene 03?",
+      "【お姉さん】\n「シーン０４の閲覧フラグを設定します。」" => "【Attendant】\nChange the viewing status of Scene 04?",
+      "【お姉さん】\n「ギャラリー全開放モードの設定をします。」" => "【Attendant】\nShould I unlock the entire gallery?",
+      "全開放にする" => "Unlock all scenes",
+      "全開放を解除する" => "Restore normal unlocks",
+      "ラシュヘイト城下街" => "Rusheight Streets",
+      "日本語" => "Japanese",
+      "中国語" => "Chinese",
+      "英語" => "English",
+      "シーン１０を回想してるよ！" => "You're replaying Scene 10!",
+      "変数に保存された値は\\V[50]です。\nしかし、出現条件が１１となっているページが歯抜けになって\nいるため、出現条件１０のページが実行されています。" => "The stored value is \\V[50].\nThere is no page for 11, so the event runs\nthe page for 10 instead.",
+      "シーンをページで分岐させる場合こういう現象が起こります。\nイベントを組み立てる際はご注意下さい。" => "This can happen when scenes branch by event page.\nKeep it in mind when setting up events.",
+      "魔族が完全に支配する世界で\n人類解放軍は晒し者にされ、\nただただ魔族の余興に消費される玩具となり果てた。" => "With the world under demon rule, the Human Liberation Army\nhad been put on display, reduced to playthings\nfor the demons' amusement.",
+      "はい(BADEND)" => "Yes (bad ending)",
+      "いいえ(skip)" => "No (skip)"
+    }
+
+    COPY_EDITS = {
+      "devestating" => "devastating",
+      "paraylze" => "paralyze",
+      "Lightnin" => "Lightning",
+      "concotion" => "concoction",
+      "viscuous" => "viscous",
+      "poisononing" => "poisoning",
+      "brastplate" => "breastplate",
+      "shiled" => "shield",
+      "camoflauged" => "camouflaged",
+      "Vestemenets worn by church women. Reduces" => "Vestments worn by church women. Reduce",
+      "Vestements" => "Vestments",
+      "amulent" => "amulet",
+      "Annhiliator" => "Annihilator",
+      "Antitode" => "Antidote",
+      "Communcation" => "Communication",
+      "Courhouse" => "Courthouse",
+      "Debauchary" => "Debauchery",
+      "Demonn" => "Demon",
+      "Disicple" => "Disciple",
+      "Gelouise" => "Geolouise",
+      "Geoloise" => "Geolouise",
+      "Geoloiuise" => "Geolouise",
+      "Geoloiuse" => "Geolouise",
+      "Geololuise" => "Geolouise",
+      "Geolouis" => "Geolouise",
+      "Geoluise" => "Geolouise",
+      "Geoolouise" => "Geolouise",
+      "Guiine" => "Guine",
+      "Guiune" => "Guine",
+      "Gunie" => "Guine",
+      "Impoossible" => "Impossible",
+      "No(skip)" => "No (skip)",
+      "Phatnasmal" => "Phantasmal",
+      "Prsioner" => "Prisoner",
+      "Samdaire" => "Samidare",
+      "Samdare" => "Samidare",
+      "Samdiare" => "Samidare",
+      "Samiare" => "Samidare",
+      "Undboutedly" => "Undoubtedly",
+      "Unfortunatly" => "Unfortunately",
+      "Unforutnately" => "Unfortunately",
+      "Yes(Bad end event)" => "Yes (bad ending event)",
+      "Yes(Bad end)" => "Yes (bad ending)",
+      "a a single" => "a single",
+      "a king like you was leading" => "a king like you had been leading",
+      "acamedic" => "academic",
+      "accidantally" => "accidentally",
+      "aggresively" => "aggressively",
+      "antitode" => "antidote",
+      "around is is" => "around us is",
+      "beingg" => "being",
+      "beleive" => "believe",
+      "bretheren" => "brethren",
+      "chils" => "chills",
+      "contiunes" => "continues",
+      "defated" => "defeated",
+      "departmen" => "department",
+      "discplined" => "disciplined",
+      "diviniation" => "divination",
+      "doppleganger" => "doppelganger",
+      "eveyone" => "everyone",
+      "exacavation" => "excavation",
+      "fiesty" => "feisty",
+      "fingrs" => "fingers",
+      "forebearers" => "forebears",
+      "fould" => "found",
+      "geting" => "getting",
+      "grodges" => "grudges",
+      "gues" => "guess",
+      "heay" => "heavy",
+      "homonculus" => "homunculus",
+      "in in there" => "in there",
+      "insead" => "instead",
+      "laugh an play" => "laugh and play",
+      "lerned" => "learned",
+      "likcing" => "licking",
+      "manageed" => "managed",
+      "mosnter" => "monster",
+      "narccistic" => "narcissistic",
+      "obssessed" => "obsessed",
+      "ominshrooms" => "Omnishrooms",
+      "once this collar's on you you" => "once this collar's on you, you",
+      "ountry" => "country",
+      "pased" => "passed",
+      "perseverence" => "perseverance",
+      "preferrably" => "preferably",
+      "prioritze" => "prioritize",
+      "repentence" => "repentance",
+      "ressurrected" => "resurrected",
+      "rigght" => "right",
+      "shuold" => "should",
+      "specifc" => "specific",
+      "tgoether" => "together",
+      "thankully" => "thankfully",
+      "they doesn't" => "they don't",
+      "they wants" => "they want",
+      "togehter" => "together",
+      "torutred" => "tortured",
+      "twtiching" => "twitching",
+      "undersclassman" => "underclassman",
+      "unsual" => "unusual",
+      "we better not leave" => "we'd better not leave"
+    }
+
+    COMMON_VARIANTS = [
+      "屈強な男が鞭を振るう。",
+      "ズプチュズプチュズプチ",
+      "男のピストンが一段と早",
+      "そして・・・その絶望の",
+      "犯される側の人間が次々",
+      "一しきりの射精が終わる",
+      "魔族\n「ケケケケケケケ"
+    ]
+
+    EDIT_PATTERN = /(?<![A-Za-z])#{Regexp.union(COPY_EDITS.keys)}(?![A-Za-z])/
+
+    # These maps repeat scenes whose English rows are complete elsewhere.
+    # Seven lines have minor source edits. Only reuse a unique matching line.
+    def self.missing_translation(file, key)
+      return MISSING_TEXT[key] if MISSING_TEXT.key?(key)
+      case file
+      when "Map198"
+        @map107 ||= LSCSV.to_hash("Map107")
+        row = @map107[key]
+      when "Map161", "Map191"
+        common = $ls_common_event || LSCSV.to_hash("CommonEvents")
+        row = common[key]
+        unless row
+          prefix = COMMON_VARIANTS.find { |p| key.start_with?(p) }
+          return unless prefix
+          matches = common.keys.select { |k| k.start_with?(prefix) }
+          row = common[matches.first] if matches.size == 1
+        end
+      end
+      row && row["en"]
+    end
+
+    def self.edit_table(file, table)
+      return table unless file =~ /\A(Map\d+|CommonEvents|Troops|Actors|Skills|Items|Armors|Weapons|Enemies|States|Classes)\z/
+      # One Warden event has an extra line containing an ideographic space.
+      if file == "CommonEvents"
+        key = table.keys.find { |k| k.start_with?("獄長\n「壊すも壊さ") }
+        table[key + "\n　"] ||= table[key].dup if key
+      end
+      table.each do |key, row|
+        text = row["en"]
+        text = missing_translation(file, key) if text.to_s.empty? && file.start_with?("Map")
+        next if text.to_s.empty?
+        row["en"] = text.gsub(EDIT_PATTERN) { |word| COPY_EDITS.fetch(word) }
+      end
+      table
+    end
+
     CREDIT_MAP = [
       ["\u300cCelluloid -Splash.Ver-\u300d", "\"Celluloid -Splash.Ver-\""],
       ["\u4f5c\u3000\u66f2\u30fb\u7de8\u3000\u66f2\uff1a\u3000\u7149\u7344\u5c0f\u50e7\u3000", "Composition & Arrangement: Rengoku Kozo"],
@@ -2262,6 +2506,19 @@ module KEOptions
 
     def self.targets
       list = {}
+      BATTLE_TEXT.each do |key, text|
+        list[key] = [Vocab.const_get(key), text] if Vocab.const_defined?(key, false)
+      end
+      list[:reflect] = [REFLECT_CHANGE::TEXT, "%s reflected the attack!"] if defined?(REFLECT_CHANGE::TEXT)
+      list[:order] = [SW_O_SEAL::TEXT, "Cannot change formation"] if defined?(SW_O_SEAL::TEXT)
+      list[:unarmed] = [Top_Skill::ACTOR_NO_WEAPON_NAME, "Unarmed"] if defined?(Top_Skill::ACTOR_NO_WEAPON_NAME)
+      list[:sound] = [HZM_VXA::AudioVol::MENU_NAME, "Sound"] if defined?(HZM_VXA::AudioVol::MENU_NAME)
+      list[:volume] = [HZM_VXA::AudioVol::CONFIG_ALL_NAME, "Volume"] if defined?(HZM_VXA::AudioVol::CONFIG_ALL_NAME)
+      if defined?(Rokan::Game_Start_Command::DEF_LIST)
+        commands = Rokan::Game_Start_Command::DEF_LIST
+        list[:gallery] = [commands[3][0], "Gallery"] if commands[3]
+        list[:audio] = [commands[4][0], "Sound"] if commands[4]
+      end
       list[:event_overflow] = [Vocab::EventOverflow, "Common event call limit exceeded."] if defined?(Vocab::EventOverflow)
       list[:aft_cnt]        = [AFT_CNT::TEXT, "%s's Counter!"] if defined?(AFT_CNT::TEXT)
       list[:dual_act]       = [DUAL_ACT_POP::WORD, "Extra Action!"] if defined?(DUAL_ACT_POP::WORD)
@@ -2348,6 +2605,16 @@ module Cache
   end
 end
 
+# Two chapter events store their headings as actor 9's name, including in saves.
+class Game_Actor
+  alias ke_original_actor_name name
+  def name
+    value = ke_original_actor_name
+    return value unless @actor_id == 9 && KEOptions::EnglishFixes.english?
+    KEOptions::EnglishFixes::MAP_TITLE_MAP.fetch(value, value)
+  end
+end
+
 class Game_Map
   alias ke_en_orig_display_name display_name
   def display_name
@@ -2356,6 +2623,8 @@ class Game_Map
       utf = dn.dup
       utf.force_encoding("UTF-8") if utf.respond_to?(:force_encoding)
       return KEOptions::EnglishFixes::MAP_TITLE_MAP[utf] if KEOptions::EnglishFixes::MAP_TITLE_MAP.key?(utf)
+      # Save and menu screens can read the raw map name directly.
+      return Langscore.translate_for_map(utf) if utf =~ /[ぁ-んァ-ヶ一-龯]/
     end
     dn
   end
